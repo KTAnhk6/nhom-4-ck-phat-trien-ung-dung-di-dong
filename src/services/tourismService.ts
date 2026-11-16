@@ -156,6 +156,7 @@ class TourismServiceManager {
       id: `SRV_${Date.now()}`,
       rating: 5.0,
       reviewCount: 0,
+      visitCount: data.visitCount ?? 1200,
       createdAt: new Date().toISOString(),
     };
 
@@ -204,6 +205,21 @@ class TourismServiceManager {
     const list = await storageService.getServices();
     const filtered = list.filter(s => s.id !== id);
     await storageService.saveServices(filtered);
+  }
+
+  async recordServiceVisit(serviceId: string, incrementBy = 1): Promise<number> {
+    const list = await storageService.getServices();
+    const idx = list.findIndex(s => isSameServiceId(s.id, serviceId));
+    if (idx !== -1) {
+      const nextCount = Math.max(0, (list[idx].visitCount || 2500) + incrementBy);
+      list[idx] = {
+        ...list[idx],
+        visitCount: nextCount,
+      };
+      await storageService.saveServices(list);
+      return nextCount;
+    }
+    return 0;
   }
 
   // ================= CATEGORIES =================
@@ -262,59 +278,120 @@ class TourismServiceManager {
     return { success: true };
   }
 
-  // ================= REVIEWS (Minh Anh) =================
+  // ================= REVIEWS (Minh Anh & Admin Moderation) =================
 
-  async getReviewsForService(serviceId: string): Promise<Review[]> {
+  private async recalculateServiceStats(serviceId: string, allReviews: Review[]): Promise<void> {
+    const approvedReviews = allReviews.filter(
+      r => isSameServiceId(r.serviceId, serviceId) && r.status === 'approved'
+    );
+    const totalRating = approvedReviews.reduce((sum, r) => sum + r.rating, 0);
+    const avgRating =
+      approvedReviews.length > 0
+        ? Number((totalRating / approvedReviews.length).toFixed(1))
+        : 5.0;
+
+    const services = await storageService.getServices();
+    const sIndex = services.findIndex(s => isSameServiceId(s.id, serviceId));
+    if (sIndex !== -1) {
+      services[sIndex] = {
+        ...services[sIndex],
+        rating: avgRating,
+        reviewCount: approvedReviews.length,
+      };
+      await storageService.saveServices(services);
+    }
+  }
+
+  /**
+   * Trả về danh sách đánh giá của 1 dịch vụ:
+   * - Đánh giá đã được Admin duyệt (`status === 'approved'`) hiển thị cho TẤT CẢ mọi người.
+   * - Đánh giá đang chờ duyệt (`status === 'pending'`) CHỈ hiển thị cho chính người đăng (`viewerUserId`),
+   *   những người dùng khác chưa thể nhìn thấy cho tới khi Admin phê duyệt.
+   */
+  async getReviewsForService(
+    serviceId: string,
+    viewerUserId?: string,
+    viewerUserName?: string
+  ): Promise<Review[]> {
     const all = await storageService.getReviews();
-    return all.filter(r => isSameServiceId(r.serviceId, serviceId) && r.status === 'approved');
+    return all.filter(r => {
+      if (!isSameServiceId(r.serviceId, serviceId)) return false;
+      if (r.status === 'approved') return true;
+      if (r.status === 'pending' && viewerUserId) {
+        if (r.userId === viewerUserId) return true;
+        if (viewerUserName && r.userName === viewerUserName) return true;
+      }
+      return false;
+    });
   }
 
   async getAllReviews(): Promise<Review[]> {
     return await storageService.getReviews();
   }
 
-  async addReview(reviewData: Omit<Review, 'id' | 'createdAt' | 'status'>): Promise<Review> {
+  async addReview(
+    reviewData: Omit<Review, 'id' | 'createdAt' | 'status'>,
+    options?: { delayMs?: number }
+  ): Promise<Review> {
+    const delayMs = options?.delayMs ?? 700;
+    if (delayMs > 0) {
+      await new Promise<void>(resolve => setTimeout(() => resolve(), delayMs));
+    }
+
     const all = await storageService.getReviews();
     const newReview: Review = {
       ...reviewData,
       id: `REV_${Date.now()}`,
       createdAt: new Date().toISOString(),
-      status: 'approved',
+      // Mặc định ở trạng thái 'pending' (Chờ Admin duyệt):
+      // Lúc đầu chỉ người đăng nhìn thấy, sau khi Admin duyệt mới hiện cho tất cả user khác.
+      status: 'pending',
     };
     all.unshift(newReview);
     await storageService.saveReviews(all);
 
-    // Recalculate average rating & reviewCount for the service
-    const serviceReviews = all.filter(
-      r => isSameServiceId(r.serviceId, reviewData.serviceId) && r.status === 'approved'
-    );
-    const totalRating = serviceReviews.reduce((sum, r) => sum + r.rating, 0);
-    const avgRating = Number((totalRating / serviceReviews.length).toFixed(1));
-
-    const services = await storageService.getServices();
-    const sIndex = services.findIndex(s => isSameServiceId(s.id, reviewData.serviceId));
-    if (sIndex !== -1) {
-      services[sIndex].rating = avgRating;
-      services[sIndex].reviewCount = serviceReviews.length;
-      await storageService.saveServices(services);
-    }
-
     return newReview;
   }
 
-  async toggleReviewStatus(reviewId: string): Promise<void> {
+  async approveReview(reviewId: string, delayMs = 500): Promise<void> {
+    if (delayMs > 0) {
+      await new Promise<void>(resolve => setTimeout(() => resolve(), delayMs));
+    }
     const all = await storageService.getReviews();
     const index = all.findIndex(r => r.id === reviewId);
     if (index !== -1) {
-      all[index].status = all[index].status === 'approved' ? 'hidden' : 'approved';
+      all[index].status = 'approved';
       await storageService.saveReviews(all);
+      await this.recalculateServiceStats(all[index].serviceId, all);
     }
   }
 
-  async deleteReview(reviewId: string): Promise<void> {
+  async toggleReviewStatus(reviewId: string, delayMs = 450): Promise<void> {
+    if (delayMs > 0) {
+      await new Promise<void>(resolve => setTimeout(() => resolve(), delayMs));
+    }
     const all = await storageService.getReviews();
+    const index = all.findIndex(r => r.id === reviewId);
+    if (index !== -1) {
+      const currentStatus = all[index].status;
+      // Nếu đang pending hoặc hidden -> chuyển sang approved; nếu đang approved -> chuyển sang hidden
+      all[index].status = currentStatus === 'approved' ? 'hidden' : 'approved';
+      await storageService.saveReviews(all);
+      await this.recalculateServiceStats(all[index].serviceId, all);
+    }
+  }
+
+  async deleteReview(reviewId: string, delayMs = 400): Promise<void> {
+    if (delayMs > 0) {
+      await new Promise<void>(resolve => setTimeout(() => resolve(), delayMs));
+    }
+    const all = await storageService.getReviews();
+    const target = all.find(r => r.id === reviewId);
     const updated = all.filter(r => r.id !== reviewId);
     await storageService.saveReviews(updated);
+    if (target) {
+      await this.recalculateServiceStats(target.serviceId, updated);
+    }
   }
 
   // ================= FAVORITES =================

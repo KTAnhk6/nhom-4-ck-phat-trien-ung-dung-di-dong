@@ -1,6 +1,6 @@
 -- ============================================================================
 -- MYSQL DATABASE DUMP: DALAT WANDER (MODERN EDITORIAL EDITION 2026)
--- Generated At: 2026-11-12T12:49:38.949Z
+-- Generated At: 2026-11-13T07:44:22.398Z
 -- Database: dalat_wander_db
 -- Compatible with: MySQL 8.0+ / MariaDB 10.4+ (XAMPP / MySQL Workbench)
 -- ============================================================================
@@ -52,11 +52,11 @@ CREATE TABLE `user_passwords` (
   `updated_at` VARCHAR(64)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('admin', 'admin123', '2026-11-12T12:49:38.949Z');
-INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('tuananh', '123456', '2026-11-12T12:49:38.949Z');
-INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('binh', '123456', '2026-11-12T12:49:38.949Z');
-INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('quang', '123456', '2026-11-12T12:49:38.949Z');
-INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('minhanh', '123456', '2026-11-12T12:49:38.949Z');
+INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('admin', 'admin123', '2026-11-13T07:44:22.398Z');
+INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('tuananh', '123456', '2026-11-13T07:44:22.398Z');
+INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('binh', '123456', '2026-11-13T07:44:22.398Z');
+INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('quang', '123456', '2026-11-13T07:44:22.398Z');
+INSERT INTO `user_passwords` (`username`, `password_plain`, `updated_at`) VALUES ('minhanh', '123456', '2026-11-13T07:44:22.398Z');
 
 -- 4. BẢNG ĐỊA ĐIỂM & DỊCH VỤ DU LỊCH ĐÀ LẠT (services)
 DROP TABLE IF EXISTS `services`;
@@ -73,6 +73,7 @@ CREATE TABLE `services` (
   `price_display` VARCHAR(255),
   `rating` DOUBLE DEFAULT 5.0,
   `review_count` INT DEFAULT 0,
+  `visit_count` INT DEFAULT 0,
   `opening_hours` VARCHAR(255),
   `phone` VARCHAR(100),
   `website` VARCHAR(500),
@@ -87,7 +88,7 @@ CREATE TABLE `services` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO `services` VALUES ('SRV_01_QUANG_TRUONG_LAM_VIEN', 'Quảng trường Lâm Viên', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Đ. Trần Quốc Toản, Phường 1, TP. Đà Lạt', 'Phường 1', 1.3, 0, 0, 'Miễn phí', 4.8, 4, 'Mở cửa 24/7', '0263 382 2222', 'https://maps.google.com/?q=Quang%20Truong%20Lam%20Vien%20Da%20Lat', '["https://mia.vn/media/uploads/blog-du-lich/quang-truong-lam-vien-bieu-tuong-cua-thanh-pho-da-lat-tho-mong-1634561275.jpg"]', '["Biểu tượng","Nụ Atiso","Hoa Dã Quỳ","Hồ Xuân Hương","Trung tâm","Check-in"]', 'Biểu tượng nụ Atiso & dã quỳ khổng lồ bằng kính màu; trung tâm mua sắm, rạp phim Go! phía dưới.', 11.9366, 108.4452, 1, 1, '2026-01-01T08:00:00Z');
-INSERT INTO `services` VALUES ('SRV_02_HO_XUAN_HUONG', 'Hồ Xuân Hương', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Trung tâm Phường 1, TP. Đà Lạt', 'Phường 1', 0.3, 0, 100000, 'Miễn phí (Vịt: 60k - 100k/h)', 5, 4, 'Mở cửa 24/7', '0263 382 1234', 'https://maps.google.com/?q=Ho%20Xuan%20Huong%20Da%20Lat', '["https://mia.vn/media/uploads/blog-du-lich/ho-xuan-huong-diem-den-chua-bao-gio-cu-cua-thanh-pho-mong-mo-1634531109.jpg"]', '["Trái tim Đà Lạt","Đạp vịt","Xe đạp đôi","Hoàng hôn","Đi dạo","Hồ nước"]', 'Trái tim Đà Lạt; lý tưởng đi dạo sớm, thuê xe đạp đôi quanh hồ (5km) hoặc đón hoàng hôn chiều tà.', 11.9404, 108.445, 1, 1, '2026-01-01T08:30:00Z');
+INSERT INTO `services` VALUES ('SRV_02_HO_XUAN_HUONG', 'Hồ Xuân Hương', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Trung tâm Phường 1, TP. Đà Lạt', 'Phường 1', 0.3, 0, 100000, 'Miễn phí (Vịt: 60k - 100k/h)', 4.4, 5, 'Mở cửa 24/7', '0263 382 1234', 'https://maps.google.com/?q=Ho%20Xuan%20Huong%20Da%20Lat', '["https://mia.vn/media/uploads/blog-du-lich/ho-xuan-huong-diem-den-chua-bao-gio-cu-cua-thanh-pho-mong-mo-1634531109.jpg"]', '["Trái tim Đà Lạt","Đạp vịt","Xe đạp đôi","Hoàng hôn","Đi dạo","Hồ nước"]', 'Trái tim Đà Lạt; lý tưởng đi dạo sớm, thuê xe đạp đôi quanh hồ (5km) hoặc đón hoàng hôn chiều tà.', 11.9404, 108.445, 1, 1, '2026-01-01T08:30:00Z');
 INSERT INTO `services` VALUES ('SRV_03_GA_DA_LAT', 'Ga Đà Lạt', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Đ. Quang Trung, Phường 9, TP. Đà Lạt', 'Phường 9', 2.8, 50000, 150000, '50.000đ/vé (Tàu: 100k - 150k)', 4.8, 4, '07:30 - 17:30', '0263 383 4409', 'https://maps.google.com/?q=Ga%20Da%20Lat%20Quang%20Trung', '["https://mia.vn/media/uploads/blog-du-lich/check-in-ga-da-lat-ga-xe-lua-co-nhat-dong-duong-1634469716.jpg"]', '["Nhà ga cổ","Kiến trúc Art Deco","Tàu hơi nước","Trại Mát","Check-in cổ điển"]', 'Nhà ga cổ nhất Đông Dương kiến trúc Art Deco 3 chóp nhọn; trải nghiệm tàu hơi nước cổ đi Trại Mát.', 11.9416, 108.4586, 1, 1, '2026-01-02T09:00:00Z');
 INSERT INTO `services` VALUES ('SRV_04_DINH_1_BAO_DAI', 'Dinh I Bảo Đại (King Palace)', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Đ. Trần Quang Diệu, Phường 10, TP. Đà Lạt', 'Phường 10', 4.5, 90000, 150000, '90.000đ/vé (Trọn gói: 150.000đ)', 4.7, 3, '07:30 - 17:30', '0263 382 2222', 'https://maps.google.com/?q=Dinh%201%20Bao%20Dai%20Da%20Lat', '["https://mia.vn/media/uploads/blog-du-lich/dinh-1-da-lat-dinh-bao-dai-dinh-thu-do-so-kieu-au-giua-rung-thong-da-lat-1634544071.jpg"]', '["King Palace","Biệt điện Bảo Đại","Quý tộc Pháp","Rừng tràm","Lịch sử"]', 'Biệt điện nguy nga trên đồi thông cao nguyên; đậm chất quý tộc Pháp với rừng tràm cổ kính.', 11.9307, 108.4682, 0, 1, '2026-01-02T10:00:00Z');
 INSERT INTO `services` VALUES ('SRV_05_DINH_3_BAO_DAI', 'Dinh III Bảo Đại', 'CAT_ATTRACTION', 'Điểm tham quan & Danh thắng', 'Đ. Triệu Việt Vương, Phường 4, TP. Đà Lạt', 'Phường 4', 2.5, 40000, 40000, '40.000đ/vé', 4.7, 3, '07:00 - 17:30', '0263 382 2493', 'https://maps.google.com/?q=Dinh%203%20Bao%20Dai%20Da%20Lat', '["https://mia.vn/media/uploads/blog-du-lich/dinh-3-da-lat-biet-dien-vua-bao-dai-kham-pha-kien-truc-co-dien-phap-tai-da-lat-1634649988.jpg"]', '["Dinh Bảo Đại","Triều Nguyễn","Lịch sử","Hiện vật nguyên vẹn","Đồi thông"]', 'Nơi làm việc và sinh hoạt của gia đình vua Bảo Đại; lưu giữ nguyên vẹn nội thất và hiện vật triều Nguyễn.', 11.9304, 108.4299, 0, 1, '2026-01-03T08:00:00Z');
@@ -150,9 +151,10 @@ CREATE TABLE `reviews` (
   `comment` TEXT,
   `images_json` JSON,
   `created_at` VARCHAR(64),
-  `status` ENUM('approved', 'hidden') DEFAULT 'approved'
+  `status` ENUM('approved', 'pending', 'hidden') DEFAULT 'pending'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+INSERT INTO `reviews` VALUES ('REV_1794555735420', 'SRV_02_HO_XUAN_HUONG', 'Hồ Xuân Hương', 'USR_ADMIN', 'Việt (Admin)', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80', 2, '2', '[]', '2026-11-13T07:42:15.420Z', 'approved');
 INSERT INTO `reviews` VALUES ('REV_1', 'SRV_01_QUANG_TRUONG_LAM_VIEN', 'Quảng trường Lâm Viên', 'USR_TUANANH', 'Tuấn Anh', 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80', 5, 'Biểu tượng nụ hoa Atiso và đóa Dã Quỳ bằng kính màu cực kỳ ấn tượng. Buổi tối ra đây dạo mát ăn bánh tráng nướng ngắm hồ Xuân Hương rất tuyệt!', '[]', '2026-01-10T08:30:00Z', 'approved');
 INSERT INTO `reviews` VALUES ('REV_2', 'SRV_01_QUANG_TRUONG_LAM_VIEN', 'Quảng trường Lâm Viên', 'USR_BINH', 'Bình', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80', 5, 'Không gian quảng trường rộng lớn, thoáng đãng. Rất thích hợp để đi dạo, chụp ảnh kỷ niệm và ngắm cảnh trung tâm thành phố.', '[]', '2026-02-11T11:30:00Z', 'approved');
 INSERT INTO `reviews` VALUES ('REV_3', 'SRV_01_QUANG_TRUONG_LAM_VIEN', 'Quảng trường Lâm Viên', 'USR_QUANG', 'Quang', 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?auto=format&fit=crop&w=200&q=80', 5, 'Bên dưới có siêu thị Go! và rạp chiếu phim tiện lợi. Khung cảnh buổi hoàng hôn phản chiếu trên mặt kính rất đẹp.', '[]', '2026-03-12T14:30:00Z', 'approved');
@@ -325,9 +327,7 @@ CREATE TABLE `favorites` (
   `created_at` VARCHAR(64)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT INTO `favorites` (`service_id`, `created_at`) VALUES ('SRV_07_HO_TUYEN_LAM', '2026-11-12T12:49:38.953Z');
-INSERT INTO `favorites` (`service_id`, `created_at`) VALUES ('SRV_16_TUI_MO_TO', '2026-11-12T12:49:38.953Z');
-INSERT INTO `favorites` (`service_id`, `created_at`) VALUES ('SRV_28_LAU_GA_TAO_NGO', '2026-11-12T12:49:38.953Z');
+INSERT INTO `favorites` (`service_id`, `created_at`) VALUES ('SRV_28_LAU_GA_TAO_NGO', '2026-11-13T07:44:22.400Z');
 
 -- 7. BẢNG THÔNG BÁO HỆ THỐNG (notifications)
 DROP TABLE IF EXISTS `notifications`;

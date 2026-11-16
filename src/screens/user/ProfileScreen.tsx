@@ -77,7 +77,9 @@ export const ProfileScreen: React.FC = () => {
             </View>
             {isGuest ? (
               <Text style={styles.guestSubText}>
-                {language === 'vi' ? 'Chưa đăng nhập tài khoản' : 'Not signed in'}
+                {language === 'vi'
+                  ? 'Tài khoản Khách • Sử dụng đầy đủ mọi tính năng'
+                  : 'Guest Account • Full access to all features'}
               </Text>
             ) : (
               <>
@@ -98,15 +100,26 @@ export const ProfileScreen: React.FC = () => {
             <Text style={styles.editBtnText}>✏️ {t('editProfile')}</Text>
           </TouchableOpacity>
         ) : (
-          <TouchableOpacity
-            style={[styles.editBtn, styles.loginNavBtn]}
-            onPress={handleLogout}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.loginNavBtnText}>
-              {language === 'vi' ? '🔑 Đăng nhập tài khoản' : '🔑 Sign in'}
-            </Text>
-          </TouchableOpacity>
+          <View style={{ gap: 8, marginTop: spacing.md }}>
+            <TouchableOpacity
+              style={[styles.editBtn, { marginTop: 0 }]}
+              onPress={() => navigate('EDIT_PROFILE')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.editBtnText}>
+                ✏️ {language === 'vi' ? 'Chỉnh sửa hồ sơ Khách' : 'Edit Guest Profile'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.editBtn, styles.loginNavBtn, { marginTop: 0 }]}
+              onPress={handleLogout}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.loginNavBtnText}>
+                {language === 'vi' ? '🔑 Đăng nhập tài khoản khác' : '🔑 Sign in with another account'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         )}
       </View>
 
@@ -129,6 +142,14 @@ export const ProfileScreen: React.FC = () => {
           >
             <Text style={styles.adminEnterText}>
               {language === 'vi' ? 'MỞ DASHBOARD QUẢN TRỊ →' : 'OPEN ADMIN DASHBOARD →'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.adminEnterBtn, { backgroundColor: colors.primary, marginTop: 8 }]}
+            onPress={() => navigate('ADMIN_WEB_PORTAL')}
+          >
+            <Text style={styles.adminEnterText}>
+              {language === 'vi' ? '🖥️ MỞ WEB ADMIN PORTAL (TOÀN MÀN HÌNH) →' : '🖥️ OPEN WEB ADMIN PORTAL (FULLSCREEN) →'}
             </Text>
           </TouchableOpacity>
         </View>

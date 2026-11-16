@@ -115,6 +115,7 @@ class MysqlRelationalEngine {
         price_display VARCHAR(255),
         rating DOUBLE DEFAULT 5.0,
         review_count INT DEFAULT 0,
+        visit_count INT DEFAULT 0,
         opening_hours VARCHAR(255),
         phone VARCHAR(100),
         website VARCHAR(500),
@@ -184,6 +185,13 @@ class MysqlRelationalEngine {
       );
     `);
 
+    // Ensure visit_count column exists in existing databases
+    try {
+      this.db.exec('ALTER TABLE services ADD COLUMN visit_count INT DEFAULT 0;');
+    } catch {
+      // Column already exists
+    }
+
     // Seed Categories if empty
     const catCount = (this.db.prepare('SELECT COUNT(*) as c FROM categories').get() as any).c;
     if (catCount === 0) {
@@ -204,10 +212,10 @@ class MysqlRelationalEngine {
       const stmt = this.db.prepare(`
         INSERT INTO services (
           id, name, category_id, category_name, address, district, distance_km,
-          price_min, price_max, price_display, rating, review_count, opening_hours,
+          price_min, price_max, price_display, rating, review_count, visit_count, opening_hours,
           phone, website, images_json, tags_json, description, latitude, longitude,
           is_featured, is_popular, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const s of INITIAL_SERVICES) {
         stmt.run(
@@ -223,6 +231,7 @@ class MysqlRelationalEngine {
           s.priceDisplay,
           s.rating,
           s.reviewCount,
+          s.visitCount || 2500,
           s.openingHours,
           s.phone,
           s.website || '',
@@ -298,9 +307,15 @@ class MysqlRelationalEngine {
       this.logQuery(`INSERT INTO reviews (${INITIAL_REVIEWS.length} reviews)`);
     }
 
-    // Always keep services rating & review_count in sync with INITIAL_SERVICES
-    const syncSrvStmt = this.db.prepare('UPDATE services SET rating = ?, review_count = ? WHERE id = ?');
+    // Ensure services visit_count, rating & review_count are initialized
+    const syncVisitStmt = this.db.prepare(
+      'UPDATE services SET visit_count = ? WHERE id = ? AND (visit_count IS NULL OR visit_count = 0)'
+    );
+    const syncSrvStmt = this.db.prepare(
+      'UPDATE services SET rating = ?, review_count = ? WHERE id = ? AND (review_count IS NULL OR review_count = 0)'
+    );
     for (const s of INITIAL_SERVICES) {
+      syncVisitStmt.run(s.visitCount || 2500, s.id);
       syncSrvStmt.run(s.rating, s.reviewCount, s.id);
     }
 
@@ -393,6 +408,7 @@ class MysqlRelationalEngine {
       priceDisplay: r.price_display,
       rating: Number(r.rating),
       reviewCount: Number(r.review_count),
+      visitCount: Number(r.visit_count || 2500),
       openingHours: r.opening_hours,
       phone: r.phone,
       website: r.website,
@@ -413,10 +429,10 @@ class MysqlRelationalEngine {
     const stmt = this.db.prepare(`
       INSERT INTO services (
         id, name, category_id, category_name, address, district, distance_km,
-        price_min, price_max, price_display, rating, review_count, opening_hours,
+        price_min, price_max, price_display, rating, review_count, visit_count, opening_hours,
         phone, website, images_json, tags_json, description, latitude, longitude,
         is_featured, is_popular, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const s of services) {
       stmt.run(
@@ -432,6 +448,7 @@ class MysqlRelationalEngine {
         s.priceDisplay || '',
         s.rating ?? 5,
         s.reviewCount ?? 0,
+        s.visitCount ?? 2500,
         s.openingHours || '',
         s.phone || '',
         s.website || '',
@@ -765,6 +782,7 @@ class MysqlRelationalEngine {
         '  `price_display` VARCHAR(255),',
         '  `rating` DOUBLE DEFAULT 5.0,',
         '  `review_count` INT DEFAULT 0,',
+        '  `visit_count` INT DEFAULT 0,',
         '  `opening_hours` VARCHAR(255),',
         '  `phone` VARCHAR(100),',
         '  `website` VARCHAR(500),',
@@ -782,7 +800,7 @@ class MysqlRelationalEngine {
 
       for (const s of services) {
         lines.push(
-          `INSERT INTO \`services\` VALUES (${escapeSql(s.id)}, ${escapeSql(s.name)}, ${escapeSql(s.categoryId)}, ${escapeSql(s.categoryName)}, ${escapeSql(s.address)}, ${escapeSql(s.district)}, ${escapeSql(s.distanceKm)}, ${escapeSql(s.priceMin)}, ${escapeSql(s.priceMax)}, ${escapeSql(s.priceDisplay)}, ${escapeSql(s.rating)}, ${escapeSql(s.reviewCount)}, ${escapeSql(s.openingHours)}, ${escapeSql(s.phone)}, ${escapeSql(s.website || '')}, ${escapeSql(JSON.stringify(s.images || []))}, ${escapeSql(JSON.stringify(s.tags || []))}, ${escapeSql(s.description)}, ${escapeSql(s.latitude)}, ${escapeSql(s.longitude)}, ${s.isFeatured ? 1 : 0}, ${s.isPopular ? 1 : 0}, ${escapeSql(s.createdAt)});`
+          `INSERT INTO \`services\` VALUES (${escapeSql(s.id)}, ${escapeSql(s.name)}, ${escapeSql(s.categoryId)}, ${escapeSql(s.categoryName)}, ${escapeSql(s.address)}, ${escapeSql(s.district)}, ${escapeSql(s.distanceKm)}, ${escapeSql(s.priceMin)}, ${escapeSql(s.priceMax)}, ${escapeSql(s.priceDisplay)}, ${escapeSql(s.rating)}, ${escapeSql(s.reviewCount)}, ${escapeSql(s.visitCount ?? 2500)}, ${escapeSql(s.openingHours)}, ${escapeSql(s.phone)}, ${escapeSql(s.website || '')}, ${escapeSql(JSON.stringify(s.images || []))}, ${escapeSql(JSON.stringify(s.tags || []))}, ${escapeSql(s.description)}, ${escapeSql(s.latitude)}, ${escapeSql(s.longitude)}, ${s.isFeatured ? 1 : 0}, ${s.isPopular ? 1 : 0}, ${escapeSql(s.createdAt)});`
         );
       }
 
@@ -801,7 +819,7 @@ class MysqlRelationalEngine {
         '  `comment` TEXT,',
         '  `images_json` JSON,',
         '  `created_at` VARCHAR(64),',
-        "  `status` ENUM('approved', 'hidden') DEFAULT 'approved'",
+        "  `status` ENUM('approved', 'pending', 'hidden') DEFAULT 'pending'",
         ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;',
         ''
       );

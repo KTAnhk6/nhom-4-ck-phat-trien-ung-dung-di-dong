@@ -16,6 +16,7 @@ import { colors } from '../../theme/colors';
 import { borderRadius, shadows, spacing } from '../../theme/spacing';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
+import { useAuth } from '../../context/AuthContext';
 import { RatingStars } from '../../components/RatingStars';
 import { AddReviewModal } from './AddReviewModal';
 import { Review } from '../../types';
@@ -28,6 +29,7 @@ interface ReviewListScreenProps {
 export const ReviewListScreen: React.FC<ReviewListScreenProps> = ({ serviceId }) => {
   const { t, language } = useLanguage();
   const { services, goBack, currentScreen } = useTourism();
+  const { currentUser } = useAuth();
 
   const id = serviceId || currentScreen.serviceId;
   const service = services.find(s => isSameServiceId(s.id, id));
@@ -37,14 +39,18 @@ export const ReviewListScreen: React.FC<ReviewListScreenProps> = ({ serviceId })
 
   const loadReviews = async () => {
     if (id) {
-      const data = await tourismService.getReviewsForService(id);
+      const data = await tourismService.getReviewsForService(
+        id,
+        currentUser?.id,
+        currentUser?.fullName
+      );
       setReviews(data);
     }
   };
 
   useEffect(() => {
     loadReviews();
-  }, [id]);
+  }, [id, currentUser?.id, currentUser?.fullName]);
 
   if (!service) {
     return (
@@ -54,13 +60,14 @@ export const ReviewListScreen: React.FC<ReviewListScreenProps> = ({ serviceId })
     );
   }
 
-  // Calculate star breakdown (1 to 5 stars) & accurate dynamic score
-  const total = reviews.length;
-  const ratingSum = reviews.reduce((sum, r) => sum + r.rating, 0);
+  // Chỉ tính điểm công khai trên các bài đánh giá đã được Admin phê duyệt ('approved')
+  const approvedReviews = reviews.filter(r => r.status === 'approved');
+  const total = approvedReviews.length;
+  const ratingSum = approvedReviews.reduce((sum, r) => sum + r.rating, 0);
   const avgRating = total > 0 ? Number((ratingSum / total).toFixed(1)) : (service.rating && service.reviewCount > 0 ? service.rating : 0);
 
   const starCounts = [5, 4, 3, 2, 1].map(stars => {
-    const count = reviews.filter(r => Math.round(r.rating) === stars).length;
+    const count = approvedReviews.filter(r => Math.round(r.rating) === stars).length;
     const percent = total > 0 ? (count / total) * 100 : 0;
     return { stars, count, percent };
   });
@@ -130,29 +137,67 @@ export const ReviewListScreen: React.FC<ReviewListScreenProps> = ({ serviceId })
             <Text style={styles.listSectionTitle}>{t('customerReviews')}:</Text>
           </>
         }
-        renderItem={({ item }) => (
-          <View style={[styles.reviewCard, shadows.subtle]}>
-            <View style={styles.reviewHeaderRow}>
-              {item.userAvatar && item.userId !== 'USR_ADMIN' ? (
-                <Image source={{ uri: item.userAvatar }} style={styles.avatar} />
-              ) : (
-                <View style={styles.defaultAvatar}>
-                  <Text style={{ fontSize: 18 }}>👤</Text>
-                </View>
-              )}
-              <View style={{ flex: 1, marginLeft: 10 }}>
-                <Text style={styles.userName}>{item.userName}</Text>
-                <View style={styles.starRow}>
-                  <RatingStars rating={item.rating} size={12} />
-                  <Text style={styles.dateText}>
-                    {new Date(item.createdAt).toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US')}
+        renderItem={({ item }) => {
+          const isPending = item.status === 'pending';
+          return (
+            <View
+              style={[
+                styles.reviewCard,
+                shadows.subtle,
+                isPending && {
+                  borderColor: '#F59E0B',
+                  backgroundColor: '#FFFBEB',
+                  borderWidth: 1.5,
+                },
+              ]}
+            >
+              {isPending && (
+                <View
+                  style={{
+                    backgroundColor: '#FEF3C7',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 6,
+                    marginBottom: 8,
+                    borderWidth: 1,
+                    borderColor: '#F59E0B',
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309' }}>
+                    {language === 'vi'
+                      ? '⏳ ĐANG CHỜ ADMIN DUYỆT • CHỈ MÌNH BẠN NHÌN THẤY'
+                      : '⏳ PENDING ADMIN APPROVAL • ONLY VISIBLE TO YOU'}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: '#92400E', marginTop: 1 }}>
+                    {language === 'vi'
+                      ? 'Bài đánh giá này sẽ hiển thị với mọi người dùng khác ngay sau khi được Admin phê duyệt.'
+                      : 'This review will become visible to all other users once approved by Admin.'}
                   </Text>
                 </View>
+              )}
+
+              <View style={styles.reviewHeaderRow}>
+                {item.userAvatar && item.userId !== 'USR_ADMIN' ? (
+                  <Image source={{ uri: item.userAvatar }} style={styles.avatar} />
+                ) : (
+                  <View style={styles.defaultAvatar}>
+                    <Text style={{ fontSize: 18 }}>👤</Text>
+                  </View>
+                )}
+                <View style={{ flex: 1, marginLeft: 10 }}>
+                  <Text style={styles.userName}>{item.userName}</Text>
+                  <View style={styles.starRow}>
+                    <RatingStars rating={item.rating} size={12} />
+                    <Text style={styles.dateText}>
+                      {new Date(item.createdAt).toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-US')}
+                    </Text>
+                  </View>
+                </View>
               </View>
+              <Text style={styles.commentText}>{item.comment}</Text>
             </View>
-            <Text style={styles.commentText}>{item.comment}</Text>
-          </View>
-        )}
+          );
+        }}
         ListEmptyComponent={
           <View style={styles.emptyWrap}>
             <Text style={styles.emptyEmoji}>💬</Text>

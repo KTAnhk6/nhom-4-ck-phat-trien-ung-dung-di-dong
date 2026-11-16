@@ -111,7 +111,7 @@ class DalatStorageService {
       if (currentJson) {
         try {
           const parsedCurrent = JSON.parse(currentJson);
-          if (parsedCurrent && parsedCurrent.role === 'guest') {
+          if (parsedCurrent && parsedCurrent.role === 'guest' && !parsedCurrent.fullName) {
             await storage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(GUEST_USER));
           } else if (parsedCurrent && parsedCurrent.role === 'admin' && parsedCurrent.avatar) {
             parsedCurrent.avatar = '';
@@ -158,10 +158,21 @@ class DalatStorageService {
 
   // SERVICES CRUD (MySQL Database + AsyncStorage Cache)
   async getServices(): Promise<TourismService[]> {
+    const enrichVisitCounts = (list: TourismService[]): TourismService[] =>
+      list.map((s, idx) => {
+        if (typeof s.visitCount === 'number' && s.visitCount > 0) return s;
+        const initMatch = INITIAL_SERVICES.find(init => init.id === s.id) || INITIAL_SERVICES[idx];
+        return {
+          ...s,
+          visitCount: initMatch?.visitCount || 2500,
+        };
+      });
+
     const mysqlServices = await mysqlApiService.getServices();
     if (mysqlServices && mysqlServices.length >= 1) {
-      await storage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(mysqlServices));
-      return mysqlServices;
+      const enriched = enrichVisitCounts(mysqlServices);
+      await storage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(enriched));
+      return enriched;
     }
 
     const json = await storage.getItem(STORAGE_KEYS.SERVICES);
@@ -169,7 +180,7 @@ class DalatStorageService {
     try {
       const parsed = JSON.parse(json);
       if (Array.isArray(parsed) && parsed.length >= 50) {
-        return parsed;
+        return enrichVisitCounts(parsed);
       }
     } catch {}
     return INITIAL_SERVICES;

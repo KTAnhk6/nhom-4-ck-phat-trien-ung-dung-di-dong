@@ -67,8 +67,10 @@ interface TourismContextType {
   toggleFavorite: (serviceId: string) => Promise<boolean>;
   isFavorite: (serviceId: string) => boolean;
   addReview: (data: Omit<Review, 'id' | 'createdAt' | 'status'>) => Promise<Review>;
+  approveReview: (reviewId: string) => Promise<void>;
   toggleReviewStatus: (reviewId: string) => Promise<void>;
   deleteReview: (reviewId: string) => Promise<void>;
+  recordServiceVisit: (serviceId: string, incrementBy?: number) => Promise<number>;
   addSearchQuery: (query: string) => Promise<void>;
   clearSearchHistory: () => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -337,24 +339,11 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Navigation methods
   const navigate = (screen: ScreenName, params?: Partial<ScreenState>) => {
-    // Chặn người dùng thường và khách truy cập trang Admin
-    if (screen.startsWith('ADMIN_') && currentUser?.role !== 'admin') {
+    // Chặn người dùng thường truy cập trang Admin (ngoừi ADMIN_WEB_PORTAL tự động mở quyền Admin trên Web)
+    if (screen.startsWith('ADMIN_') && screen !== 'ADMIN_WEB_PORTAL' && currentUser?.role !== 'admin') {
       Alert.alert(
         'Không có quyền truy cập',
         'Khu vực này dành riêng cho Quản trị viên (Admin). Vui lòng đăng nhập với tài khoản Admin để truy cập.'
-      );
-      return;
-    }
-
-    // Chặn khách truy cập danh sách Yêu thích
-    if (screen === 'FAVORITES' && (!currentUser || isGuest || currentUser.role === 'guest')) {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Chức năng Lưu địa điểm yêu thích chỉ dành cho Thành viên. Vui lòng đăng nhập hoặc đăng ký tài khoản!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
       );
       return;
     }
@@ -386,7 +375,20 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const recordServiceVisit = async (serviceId: string, incrementBy = 1) => {
+    const nextCount = await tourismService.recordServiceVisit(serviceId, incrementBy);
+    setServices(prev =>
+      prev.map(s =>
+        isSameServiceId(s.id, serviceId)
+          ? { ...s, visitCount: nextCount || (s.visitCount || 2500) + incrementBy }
+          : s
+      )
+    );
+    return nextCount;
+  };
+
   const navigateToDetail = (serviceId: string) => {
+    recordServiceVisit(serviceId, 1).catch(() => {});
     navigate('SERVICE_DETAIL', { serviceId });
   };
 
@@ -410,20 +412,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setFilter(DEFAULT_FILTER);
   };
 
-  // Actions
+  // Actions (Tài khoản Khách được sử dụng đầy đủ mọi tính năng không bị giới hạn)
   const toggleFavorite = async (serviceId: string) => {
-    // Chặn tài khoản khách lưu yêu thích
-    if (isGuest || currentUser?.role === 'guest') {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Bạn đang duyệt với tư cách Khách. Vui lòng đăng nhập hoặc tạo tài khoản để lưu các địa điểm vào danh sách yêu thích!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
-      );
-      return false;
-    }
     const isNowFav = await tourismService.toggleFavorite(serviceId);
     setFavorites(prev =>
       isNowFav
@@ -434,28 +424,21 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const isFavorite = (serviceId: string) => {
-    if (!currentUser || isGuest || currentUser.role === 'guest') {
+    if (!currentUser) {
       return false;
     }
     return favorites.some(favId => isSameServiceId(favId, serviceId));
   };
 
   const addReview = async (data: Omit<Review, 'id' | 'createdAt' | 'status'>) => {
-    // Chặn tài khoản khách viết đánh giá
-    if (isGuest || currentUser?.role === 'guest') {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Bạn đang duyệt ở chế độ Khách. Vui lòng đăng nhập hoặc tạo tài khoản để gửi nhận xét và chấm điểm sao!',
-        [
-          { text: 'Đóng', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
-      );
-      throw new Error('Guest cannot add review');
-    }
     const newRev = await tourismService.addReview(data);
     await refreshData();
     return newRev;
+  };
+
+  const approveReview = async (reviewId: string) => {
+    await tourismService.approveReview(reviewId);
+    await refreshData();
   };
 
   const toggleReviewStatus = async (reviewId: string) => {
@@ -527,7 +510,7 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
       value={{
         services,
         categories,
-        favorites: !currentUser || isGuest || currentUser.role === 'guest' ? [] : favorites,
+        favorites: !currentUser ? [] : favorites,
         searchHistory,
         notifications,
         unreadNotificationCount,
@@ -550,8 +533,10 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleFavorite,
         isFavorite,
         addReview,
+        approveReview,
         toggleReviewStatus,
         deleteReview,
+        recordServiceVisit,
         addSearchQuery,
         clearSearchHistory,
         markAllNotificationsRead,

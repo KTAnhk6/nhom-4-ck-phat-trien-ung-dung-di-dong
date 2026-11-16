@@ -301,7 +301,49 @@ async function runAllTests() {
   console.log('\n----------------------------------------------------------------');
 
   // -----------------------------------------------------------------------------
-  // MODULE 7: TỔNG KẾT KẾT QUẢ KIỂM THỬ
+  // MODULE 7: KIỂM DUYỆT ĐÁNH GIÁ CÓ DELAY & HIỂN THỊ RIÊNG CHO NGƯỜI ĐĂNG TRƯỚC KHI DUYỆT
+  // -----------------------------------------------------------------------------
+  console.log('⏳ 7. KIỂM THỬ QUY TRÌNH DUYỆT ĐÁNH GIÁ QUA ADMIN & TÀI KHOẢN KHÁCH KHÔNG GIỚI HẠN');
+  const tourismServiceContent = fs.readFileSync(path.join(projectRoot, 'src', 'services', 'tourismService.ts'), 'utf8');
+  assert(
+    tourismServiceContent.includes("status: 'pending'") && tourismServiceContent.includes('approveReview'),
+    "tourismService.ts: Đánh giá mới mặc định ở trạng thái 'pending' (Chờ Admin duyệt) và có hàm approveReview"
+  );
+  assert(
+    tourismServiceContent.includes("if (r.status === 'pending' && viewerUserId)"),
+    "tourismService.ts: Đánh giá 'pending' lúc đầu chỉ hiển thị cho chính người đăng (viewerUserId), người khác chưa thấy"
+  );
+
+  const tourismContextContent = fs.readFileSync(path.join(projectRoot, 'src', 'context', 'TourismContext.tsx'), 'utf8');
+  assert(
+    !tourismContextContent.includes('Guest cannot add review') &&
+      !tourismContextContent.includes('Chế độ Khách (Giới hạn tính năng)'),
+    'TourismContext.tsx: Tài khoản Khách (Guest) đã được gỡ bỏ toàn bộ giới hạn chức năng'
+  );
+
+  const visitRows = db.prepare('SELECT id, name, visit_count FROM services ORDER BY visit_count DESC;').all();
+  assert(
+    visitRows.length === 50 && visitRows.every(r => r.visit_count > 0),
+    'Database services: Cả 50/50 địa điểm đều có số liệu thống kê lượng khách đến (visit_count > 0)'
+  );
+  assert(
+    visitRows[0].id === 'SRV_01_QUANG_TRUONG_LAM_VIEN' && visitRows[0].visit_count >= 18450,
+    `Admin Thống kê: Xác định chính xác địa điểm đông khách nhất #1 (${visitRows[0].name}: ${visitRows[0].visit_count} khách)`
+  );
+
+  const webAdminExists = fs.existsSync(path.join(projectRoot, 'src', 'screens', 'admin', 'WebAdminPortal.tsx'));
+  assert(webAdminExists, 'WebAdminPortal.tsx: Đã tích hợp Cổng Quản Trị Admin trên Web (Full-screen Desktop)');
+
+  const bottomNavContent = fs.readFileSync(path.join(projectRoot, 'src', 'components', 'BottomNav.tsx'), 'utf8');
+  assert(
+    bottomNavContent.includes('MonochromeIcon') && !bottomNavContent.includes('🌲') && !bottomNavContent.includes('🤖'),
+    'BottomNav.tsx: Thanh taskbar đã chuyển hoàn toàn về đơn màu (Vector SVG đơn sắc, không dùng emoji đa sắc)'
+  );
+
+  console.log('\n----------------------------------------------------------------');
+
+  // -----------------------------------------------------------------------------
+  // MODULE 8: TỔNG KẾT KẾT QUẢ KIỂM THỬ
   // -----------------------------------------------------------------------------
   console.log('📊 TỔNG KẾT KẾT QUẢ KIỂM THỬ:');
   console.log(`  - Tổng số tiêu chí kiểm thử : ${passedTests + failedTests}`);

@@ -98,7 +98,7 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
             {service.name || (language === 'vi' ? 'Điểm đến Đà Lạt' : 'Dalat Destination')}
           </Text>
           <Text style={styles.locationText} numberOfLines={1}>
-            📍 {service.district || (language === 'vi' ? 'Đà Lạt' : 'Dalat')} • {service.distanceKm || 2.5} km
+            📍 {service.district || (language === 'vi' ? 'Đà Lạt' : 'Dalat')} • 👥 {(service.visitCount || 2500).toLocaleString('vi-VN')} {language === 'vi' ? 'khách' : 'visitors'}
           </Text>
           <Text style={styles.priceText} numberOfLines={1}>
             {service.priceDisplay || (language === 'vi' ? 'Đang cập nhật' : 'Updating')}
@@ -153,7 +153,7 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
             {service.priceDisplay || (language === 'vi' ? 'Đang cập nhật' : 'Updating')}
           </Text>
           <Text style={styles.reviewCountText}>
-            ({service.reviewCount || 0} {language === 'vi' ? 'đánh giá' : 'reviews'})
+            👥 {(service.visitCount || 2500).toLocaleString('vi-VN')} • {service.reviewCount || 0} {language === 'vi' ? 'đánh giá' : 'reviews'}
           </Text>
         </View>
       </View>

@@ -77,7 +77,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateProfile = async (updates: Partial<User>) => {
     if (!currentUser) return null;
-    if (currentUser.role === 'guest') return currentUser;
+    if (currentUser.role === 'guest') {
+      const updatedGuest: User = { ...currentUser, ...updates };
+      setCurrentUser(updatedGuest);
+      await storageService.saveCurrentUser(updatedGuest);
+      return updatedGuest;
+    }
     const updated = await authService.updateProfile(currentUser.id, updates);
     if (updated) {
       setCurrentUser(updated);

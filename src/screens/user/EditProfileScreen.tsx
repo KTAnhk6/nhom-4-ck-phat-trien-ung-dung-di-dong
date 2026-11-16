@@ -43,13 +43,13 @@ export const EditProfileScreen: React.FC = () => {
   ];
 
   const handleSave = async () => {
-    if (!fullName.trim() || !email.trim()) {
-      Alert.alert('Lỗi', 'Họ tên và email không được để trống');
+    if (!fullName.trim()) {
+      Alert.alert('Lỗi', 'Họ tên không được để trống');
       return;
     }
     await updateProfile({
       fullName: fullName.trim(),
-      email: email.trim(),
+      email: email.trim() || 'khach@dalatwander.vn',
       phone: phone.trim(),
       avatar,
     });

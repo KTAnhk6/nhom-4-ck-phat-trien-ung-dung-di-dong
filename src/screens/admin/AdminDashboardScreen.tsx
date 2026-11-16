@@ -113,18 +113,24 @@ export const AdminDashboardScreen: React.FC = () => {
     {
       id: 'ADMIN_REVIEWS',
       title: t('manageReviews'),
-      desc: language === 'vi' ? 'Kiểm duyệt nhận xét, ẩn/xóa đánh giá vi phạm' : 'Moderate feedback, hide/delete violations',
+      desc: language === 'vi'
+        ? `Kiểm duyệt đánh giá trước khi hiển thị (${stats?.pendingReviewsCount || 0} chờ duyệt)`
+        : `Approve reviews before public display (${stats?.pendingReviewsCount || 0} pending)`,
       icon: '⭐',
       color: colors.star,
-      count: stats?.totalReviews || 0,
+      count: stats?.pendingReviewsCount
+        ? `${stats.pendingReviewsCount} chờ duyệt`
+        : `${stats?.totalReviews || 0}`,
     },
     {
       id: 'ADMIN_STATS',
       title: t('adminStatistics'),
-      desc: language === 'vi' ? 'Biểu đồ phân bố danh mục, đánh giá, top dịch vụ' : 'Category distribution charts, ratings, top spots',
+      desc: language === 'vi'
+        ? 'Thống kê số lượng khách từng địa điểm, địa điểm đông khách nhất & Top điểm đến'
+        : 'Visitor stats per destination, most visited place & Top destinations',
       icon: '📊',
       color: colors.secondary,
-      count: `${stats?.averageRating || 5.0} ★`,
+      count: `👥 ${(stats?.totalVisitors || 0).toLocaleString('vi-VN')}`,
     },
     {
       id: 'ADMIN_NOTIFICATIONS',
@@ -158,15 +164,19 @@ export const AdminDashboardScreen: React.FC = () => {
       <View style={styles.statsRow}>
         <View style={[styles.statBox, shadows.subtle]}>
           <Text style={styles.statNumber}>{stats?.totalServices || 0}</Text>
-          <Text style={styles.statLabel}>{language === 'vi' ? 'Dịch vụ' : 'Services'}</Text>
+          <Text style={styles.statLabel}>{language === 'vi' ? 'Địa điểm' : 'Places'}</Text>
         </View>
         <View style={[styles.statBox, shadows.subtle]}>
-          <Text style={styles.statNumber}>{stats?.totalUsers || 0}</Text>
-          <Text style={styles.statLabel}>{language === 'vi' ? 'Người dùng' : 'Users'}</Text>
+          <Text style={styles.statNumber}>
+            {((stats?.totalVisitors || 0) / 1000).toFixed(1)}k
+          </Text>
+          <Text style={styles.statLabel}>{language === 'vi' ? 'Lượt khách' : 'Visitors'}</Text>
         </View>
         <View style={[styles.statBox, shadows.subtle]}>
-          <Text style={styles.statNumber}>{stats?.totalReviews || 0}</Text>
-          <Text style={styles.statLabel}>{language === 'vi' ? 'Đánh giá' : 'Reviews'}</Text>
+          <Text style={[styles.statNumber, (stats?.pendingReviewsCount || 0) > 0 && { color: '#D97706' }]}>
+            {stats?.pendingReviewsCount || 0}/{stats?.totalReviews || 0}
+          </Text>
+          <Text style={styles.statLabel}>{language === 'vi' ? 'Chờ duyệt' : 'Pending'}</Text>
         </View>
         <View style={[styles.statBox, shadows.subtle]}>
           <Text style={[styles.statNumber, { color: colors.star }]}>
@@ -175,6 +185,48 @@ export const AdminDashboardScreen: React.FC = () => {
           <Text style={styles.statLabel}>{language === 'vi' ? 'Điểm TB' : 'Avg Score'}</Text>
         </View>
       </View>
+
+      {/* Web Admin Portal Launch Banner & Most Visited Spot Quick View */}
+      <TouchableOpacity
+        style={{
+          backgroundColor: colors.primary,
+          borderRadius: borderRadius.lg,
+          padding: spacing.md,
+          marginBottom: spacing.md,
+          borderWidth: 1,
+          borderColor: colors.primaryDark,
+        }}
+        onPress={() => navigate('ADMIN_WEB_PORTAL')}
+        activeOpacity={0.88}
+      >
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={{ color: '#FDE68A', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 }}>
+              🖥️ GIAO DIỆN QUẢN TRỊ TRÊN WEB (FULL-SCREEN DESKTOP)
+            </Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '800', marginTop: 3 }}>
+              Mở Cổng Quản Trị Web Admin & Thống Kê Lượt Khách
+            </Text>
+            <Text style={{ color: 'rgba(255,255,255,0.85)', fontSize: 11, marginTop: 3, lineHeight: 16 }}>
+              {stats?.mostVisitedService
+                ? `🥇 Đông khách nhất: ${stats.mostVisitedService.name} (${stats.mostVisitedService.visitCount.toLocaleString('vi-VN')} khách)`
+                : 'Xem biểu đồ Top địa điểm đông khách nhất, thống kê 50 địa điểm & duyệt đánh giá trên Web'}
+            </Text>
+          </View>
+          <View
+            style={{
+              backgroundColor: '#FFFFFF',
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: borderRadius.sm,
+            }}
+          >
+            <Text style={{ color: colors.primary, fontSize: 11, fontWeight: '800' }}>
+              Mở Web ➔
+            </Text>
+          </View>
+        </View>
+      </TouchableOpacity>
 
       {/* Tích hợp MockAPI & AdMob Status Card */}
       <View style={[styles.integrationCard, shadows.card]}>

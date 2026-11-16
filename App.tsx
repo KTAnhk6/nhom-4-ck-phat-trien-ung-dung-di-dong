@@ -71,6 +71,7 @@ import { ManageUsersScreen } from './src/screens/admin/ManageUsersScreen';
 import { ManageReviewsScreen } from './src/screens/admin/ManageReviewsScreen';
 import { ManageNotificationsScreen } from './src/screens/admin/ManageNotificationsScreen';
 import { AdminStatsScreen } from './src/screens/admin/AdminStatsScreen';
+import { WebAdminPortal } from './src/screens/admin/WebAdminPortal';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -132,6 +133,16 @@ const MainNavigator: React.FC = () => {
     }
   }, [navigate, navigateToDetail, login, loginAsGuest, logout, currentScreen, currentUser]);
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const search = window.location.search || '';
+      const hash = window.location.hash || '';
+      if (search.includes('admin=web') || hash.includes('admin')) {
+        navigate('ADMIN_WEB_PORTAL');
+      }
+    }
+  }, []);
+
   // Android hardware back button handler
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -168,15 +179,18 @@ const MainNavigator: React.FC = () => {
   }
 
   // Determine which screens need top Header and Bottom Navigation
+  const isWebAdminScreen = currentScreen.name === 'ADMIN_WEB_PORTAL';
   const isAuthScreen =
-    !currentUser ||
-    currentScreen.name === 'LOGIN' ||
-    currentScreen.name === 'REGISTER' ||
-    currentScreen.name === 'FORGOT_PASSWORD';
+    !isWebAdminScreen &&
+    (!currentUser ||
+      currentScreen.name === 'LOGIN' ||
+      currentScreen.name === 'REGISTER' ||
+      currentScreen.name === 'FORGOT_PASSWORD');
 
   const isDetailScreen = currentScreen.name === 'SERVICE_DETAIL';
 
   const showBottomNav =
+    !isWebAdminScreen &&
     !!currentUser &&
     (currentScreen.name === 'HOME' ||
       currentScreen.name === 'SERVICE_LIST' ||
@@ -184,9 +198,13 @@ const MainNavigator: React.FC = () => {
       currentScreen.name === 'CHATBOT' ||
       currentScreen.name === 'PROFILE');
 
-  const showHeader = !!currentUser && !isAuthScreen && !isDetailScreen;
+  const showHeader = !isWebAdminScreen && !!currentUser && !isAuthScreen && !isDetailScreen;
 
   const renderActiveScreen = () => {
+    if (currentScreen.name === 'ADMIN_WEB_PORTAL') {
+      return <WebAdminPortal />;
+    }
+
     // Nếu chưa đăng nhập (hoặc vừa bấm Đăng xuất), luôn hiển thị màn hình Auth (Login)
     if (!currentUser) {
       if (currentScreen.name === 'REGISTER') return <RegisterScreen />;
@@ -251,6 +269,8 @@ const MainNavigator: React.FC = () => {
         return <ManageNotificationsScreen />;
       case 'ADMIN_STATS':
         return <AdminStatsScreen />;
+      case 'ADMIN_WEB_PORTAL':
+        return <WebAdminPortal />;
 
       default:
         return <HomeScreen />;
@@ -267,11 +287,11 @@ const MainNavigator: React.FC = () => {
       {showHeader && <Header showBack={currentScreen.name !== 'HOME'} />}
       <View style={styles.screenContainer}>
         <ErrorBoundary>{renderActiveScreen()}</ErrorBoundary>
-        <FloatingChatButton visible={!isAuthScreen && currentScreen.name !== 'CHATBOT'} />
+        <FloatingChatButton visible={!isAuthScreen && !isWebAdminScreen && currentScreen.name !== 'CHATBOT'} />
       </View>
 
       {/* Google AdMob Banner Ads ở bottom (Ẩn hoàn toàn đối với tài khoản Admin) */}
-      {!isAdmin && (
+      {!isAdmin && !isWebAdminScreen && (
         <View style={styles.bottomBannerWrapper}>
           <BannerAd
             unitId={TestIds.BANNER}

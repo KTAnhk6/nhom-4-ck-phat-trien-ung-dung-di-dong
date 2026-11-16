@@ -19,6 +19,7 @@ import { borderRadius, shadows, spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
+import { useAuth } from '../../context/AuthContext';
 import { RatingStars } from '../../components/RatingStars';
 import { ServiceCard } from '../../components/ServiceCard';
 import { AdBanner } from '../../components/AdBanner';
@@ -31,6 +32,7 @@ interface ServiceDetailScreenProps {
 
 export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ serviceId }) => {
   const { t, language } = useLanguage();
+  const { currentUser } = useAuth();
   const {
     services,
     categories,
@@ -40,6 +42,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
     navigateToReviews,
     navigate,
     currentScreen,
+    recordServiceVisit,
   } = useTourism();
 
   const id = serviceId || currentScreen.serviceId;
@@ -52,12 +55,15 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
     : (service?.categoryName || (language === 'vi' ? 'Dịch vụ Đà Lạt' : 'Dalat Service'));
 
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [checkedIn, setCheckedIn] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
-  const displayRating = reviews.length > 0
-    ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(1))
+  const approvedReviews = reviews.filter(r => r.status === 'approved');
+  const displayRating = approvedReviews.length > 0
+    ? Number((approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length).toFixed(1))
     : (service?.rating || 0);
-  const displayReviewCount = reviews.length > 0 ? reviews.length : (service?.reviewCount || 0);
+  const displayReviewCount = approvedReviews.length > 0 ? approvedReviews.length : (service?.reviewCount || 0);
+  const displayVisitCount = service?.visitCount || 2500;
 
   const relatedServices = useMemo(() => {
     if (!service) return [];
@@ -76,10 +82,11 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setCheckedIn(false);
     if (id) {
-      tourismService.getReviewsForService(id).then(setReviews);
+      tourismService.getReviewsForService(id, currentUser?.id, currentUser?.fullName).then(setReviews);
     }
-  }, [id]);
+  }, [id, currentUser?.id, currentUser?.fullName]);
 
   if (!service) {
     return (
@@ -179,15 +186,68 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           {/* Title */}
           <Text style={styles.title}>{service.name}</Text>
 
-          {/* Rating & Reviews Jump */}
+          {/* Rating, Reviews & Visitor Count */}
+          <View style={[styles.ratingRow, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+              onPress={() => navigateToReviews(service.id)}
+              activeOpacity={0.7}
+            >
+              <RatingStars rating={displayRating} size={18} showScore />
+              <Text style={styles.reviewCountLink}>
+                • {displayReviewCount} {t('customerReviews')} →
+              </Text>
+            </TouchableOpacity>
+
+            <View
+              style={{
+                backgroundColor: colors.primaryMuted,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                👥 {displayVisitCount.toLocaleString('vi-VN')} {language === 'vi' ? 'lượt khách' : 'visitors'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Interactive Check-in Action */}
           <TouchableOpacity
-            style={styles.ratingRow}
-            onPress={() => navigateToReviews(service.id)}
-            activeOpacity={0.7}
+            style={{
+              backgroundColor: checkedIn ? colors.successLight : colors.cardMuted,
+              borderColor: checkedIn ? colors.success : colors.border,
+              borderWidth: 1,
+              borderRadius: borderRadius.md,
+              paddingVertical: 8,
+              paddingHorizontal: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: spacing.md,
+            }}
+            onPress={async () => {
+              if (!checkedIn) {
+                await recordServiceVisit(service.id, 1);
+                setCheckedIn(true);
+              }
+            }}
+            activeOpacity={0.8}
           >
-            <RatingStars rating={displayRating} size={18} showScore />
-            <Text style={styles.reviewCountLink}>
-              • {displayReviewCount} {t('customerReviews')} →
+            <Text style={{ fontSize: 12, fontWeight: '700', color: checkedIn ? colors.success : colors.text }}>
+              {checkedIn
+                ? language === 'vi'
+                  ? '✓ Đã Check-in tại điểm đến này (+1 lượt khách thống kê)'
+                  : '✓ Checked in at this destination (+1 visitor recorded)'
+                : language === 'vi'
+                  ? '📍 Check-in xác nhận đã đến tham quan địa điểm này'
+                  : '📍 Check in to confirm your visit to this destination'}
+            </Text>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>
+              {checkedIn ? 'Đã ghi nhận' : '+ Check-in'}
             </Text>
           </TouchableOpacity>
 
@@ -311,7 +371,22 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           </View>
 
           {reviews.length > 0 ? (
-            <View style={styles.reviewCardPreview}>
+            <View
+              style={[
+                styles.reviewCardPreview,
+                reviews[0].status === 'pending' && {
+                  backgroundColor: '#FFFBEB',
+                  borderColor: '#F59E0B',
+                },
+              ]}
+            >
+              {reviews[0].status === 'pending' && (
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309', marginBottom: 4 }}>
+                  {language === 'vi'
+                    ? '⏳ Đang chờ Admin duyệt (Chỉ mình bạn nhìn thấy)'
+                    : '⏳ Pending Admin Approval (Only visible to you)'}
+                </Text>
+              )}
               <View style={styles.reviewAuthorRow}>
                 {reviews[0].userAvatar && reviews[0].userId !== 'USR_ADMIN' ? (
                   <Image

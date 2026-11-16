@@ -41,6 +41,7 @@ export interface TourismService {
   priceDisplay: string;
   rating: number; // 0 - 5.0
   reviewCount: number;
+  visitCount?: number; // Số lượng khách đến tham quan địa điểm
   openingHours: string;
   phone: string;
   website?: string;
@@ -65,7 +66,7 @@ export interface Review {
   comment: string;
   images?: string[];
   createdAt: string;
-  status: 'approved' | 'hidden';
+  status: 'approved' | 'pending' | 'hidden';
 }
 
 export interface SearchHistoryItem {
@@ -136,7 +137,8 @@ export type ScreenName =
   | 'ADMIN_USERS'
   | 'ADMIN_REVIEWS'
   | 'ADMIN_NOTIFICATIONS'
-  | 'ADMIN_STATS';
+  | 'ADMIN_STATS'
+  | 'ADMIN_WEB_PORTAL';
 
 export interface ScreenState {
   name: ScreenName;
