@@ -109,9 +109,9 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [navigationStack, setNavigationStack] = useState<ScreenState[]>([{ name: 'HOME' }]);
 
   // AdMob States (Theo chuẩn BinhGold24)
-  const [adsInitialized, setAdsInitialized] = useState<boolean>(false);
-  const [navigationPending, setNavigationPending] = useState<boolean>(false);
-  const [lastInterstitialTime, setLastInterstitialTime] = useState<number>(0);
+  const [, setAdsInitialized] = useState<boolean>(false);
+  const [, setNavigationPending] = useState<boolean>(false);
+  const [, setLastInterstitialTime] = useState<number>(0);
   const [isInterstitialVisible, setIsInterstitialVisible] = useState<boolean>(false);
 
   const interstitial = useMemo(
@@ -126,7 +126,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const pendingNavigationRef = useRef<(() => void) | null>(null);
-  const lastInterstitialShownRef = useRef<number>(0);
+  // Tính chu kỳ từ lúc mở app để không hiện quảng cáo xen kẽ ngay lần chuyển trang đầu tiên
+  const lastInterstitialShownRef = useRef<number>(Date.now());
   const interstitialLoadedRef = useRef<boolean>(false);
   const adsInitializedRef = useRef<boolean>(false);
   const retryInterstitialRef = useRef<any>(null);
@@ -192,11 +193,11 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!active) return;
         try {
           const savedTimestamp = Number(await AsyncStorage.getItem(LAST_SHOWN_KEY));
-          if (Number.isFinite(savedTimestamp) && savedTimestamp > 0) {
+          if (Number.isFinite(savedTimestamp) && savedTimestamp > lastInterstitialShownRef.current) {
             lastInterstitialShownRef.current = savedTimestamp;
             setLastInterstitialTime(savedTimestamp);
           }
-        } catch (e) { }
+        } catch { }
         if (!active) return;
         adsInitializedRef.current = true;
         setAdsInitialized(true);
@@ -227,10 +228,10 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     AsyncStorage.removeItem(LAST_SHOWN_KEY).catch(() => { });
   };
 
-  const closeInterstitial = () => {
+  const closeInterstitial = useCallback(() => {
     finishPendingNavigation();
     interstitial.load();
-  };
+  }, [finishPendingNavigation, interstitial]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -244,7 +245,7 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
       (window as any).__getServicesCount = () => services.length;
       (window as any).__getServices = () => services;
     }
-  }, [closeInterstitial, services]);
+  }, [closeInterstitial, services, COOLDOWN_MS]);
 
   // Hàm kiểm tra và kích hoạt Interstitial Ads khi ấn nút chuyển trang (Chu kỳ: tắt tạm thời trong 3 phút sau khi xem quảng cáo)
   const executeWithInterstitialCheck = (targetScreen: ScreenName, executeAction: () => void) => {
@@ -330,6 +331,21 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     refreshData();
   }, []);
 
+  // Tải lại yêu thích & lịch sử tìm kiếm của đúng người dùng mỗi khi đổi tài khoản
+  const userDataLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!userDataLoadedRef.current) {
+      userDataLoadedRef.current = true; // lần đầu đã được refreshData() tải
+      return;
+    }
+    Promise.all([tourismService.getFavorites(), tourismService.getSearchHistory()])
+      .then(([favList, histList]) => {
+        setFavorites(favList);
+        setSearchHistory(histList);
+      })
+      .catch(e => console.error('Error loading user data:', e));
+  }, [currentUser?.id]);
+
   // Compute filtered services whenever search, filter or raw services change
   useEffect(() => {
     tourismService
@@ -339,8 +355,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Navigation methods
   const navigate = (screen: ScreenName, params?: Partial<ScreenState>) => {
-    // Chặn người dùng thường truy cập trang Admin (ngoừi ADMIN_WEB_PORTAL tự động mở quyền Admin trên Web)
-    if (screen.startsWith('ADMIN_') && screen !== 'ADMIN_WEB_PORTAL' && currentUser?.role !== 'admin') {
+    // Chặn người dùng thường truy cập mọi trang Admin (kể cả ADMIN_WEB_PORTAL)
+    if (screen.startsWith('ADMIN_') && currentUser?.role !== 'admin') {
       Alert.alert(
         'Không có quyền truy cập',
         'Khu vực này dành riêng cho Quản trị viên (Admin). Vui lòng đăng nhập với tài khoản Admin để truy cập.'
@@ -359,19 +375,17 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  // Quay lại không hiện quảng cáo xen kẽ (chỉ hiện khi mở trang mới)
   const goBack = () => {
+    if (pendingNavigationRef.current !== null) return;
     if (navigationStack.length > 1) {
       const nextStack = [...navigationStack];
       nextStack.pop();
       const previous = nextStack[nextStack.length - 1];
-      executeWithInterstitialCheck(previous.name, () => {
-        setNavigationStack(nextStack);
-        setCurrentScreen(previous);
-      });
+      setNavigationStack(nextStack);
+      setCurrentScreen(previous);
     } else {
-      executeWithInterstitialCheck('HOME', () => {
-        setCurrentScreen({ name: 'HOME' });
-      });
+      setCurrentScreen({ name: 'HOME' });
     }
   };
 

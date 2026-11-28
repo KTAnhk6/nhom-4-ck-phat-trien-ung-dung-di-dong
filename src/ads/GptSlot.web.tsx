@@ -68,6 +68,8 @@ export const GptSlot: React.FC<GptSlotProps> = ({ unitPath, sizes, fallback, tes
       const googletag = (window as any).googletag;
       if (slot && googletag?.destroySlots) googletag.destroySlots([slot]);
     };
+    // `sizes` thường là mảng literal tạo mới mỗi lần render; chỉ dựng lại slot khi đổi unitPath
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unitPath]);
 
   return (

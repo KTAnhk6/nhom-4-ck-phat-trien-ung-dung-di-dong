@@ -45,4 +45,18 @@ export default defineConfig({
     port: 3001,
     open: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Tách thư viện (react, react-native-web...) khỏi mã ứng dụng để tránh 1 chunk quá lớn
+        manualChunks(id: string) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-native-web')) return 'vendor-rnw';
+            if (id.includes('react-dom')) return 'vendor-react-dom';
+            return 'vendor';
+          }
+        },
+      },
+    },
+  },
 });

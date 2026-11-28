@@ -47,6 +47,10 @@ export const EditProfileScreen: React.FC = () => {
       Alert.alert('Lỗi', 'Họ tên không được để trống');
       return;
     }
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      Alert.alert('Lỗi', 'Email không hợp lệ');
+      return;
+    }
     await updateProfile({
       fullName: fullName.trim(),
       email: email.trim() || 'khach@dalatwander.vn',

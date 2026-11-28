@@ -10,7 +10,7 @@
  * - Việt: Quản trị hệ thống (Admin Dashboard, Services, Categories, Users, Reviews, Notifications, Stats)
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -29,15 +29,13 @@ import { colors } from './src/theme/colors';
 
 // Google Mobile Ads (Bước 2: Chuẩn BinhGold24 / Google Quickstart)
 import mobileAds, {
-  AdEventType,
   BannerAd,
   BannerAdSize,
-  InterstitialAd as GoogleMobileInterstitialAd,
   TestIds,
 } from 'react-native-google-mobile-ads';
 
 // Context Providers
-import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
+import { LanguageProvider } from './src/context/LanguageContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { TourismProvider, useTourism } from './src/context/TourismContext';
 
@@ -45,7 +43,6 @@ import { TourismProvider, useTourism } from './src/context/TourismContext';
 import { Header } from './src/components/Header';
 import { BottomNav } from './src/components/BottomNav';
 import { FloatingChatButton } from './src/components/FloatingChatButton';
-import { AdBanner } from './src/components/AdBanner';
 import { AppOpenAd } from './src/components/AppOpenAd';
 import { InterstitialAd } from './src/components/InterstitialAd';
 
@@ -133,7 +130,11 @@ const MainNavigator: React.FC = () => {
     }
   }, [navigate, navigateToDetail, login, loginAsGuest, logout, currentScreen, currentUser]);
 
+  // Chờ tải xong phiên đăng nhập rồi mới mở ?admin=web, để bộ chặn quyền Admin kiểm tra đúng người dùng
+  const adminUrlHandledRef = useRef(false);
   useEffect(() => {
+    if (authLoading || adminUrlHandledRef.current) return;
+    adminUrlHandledRef.current = true;
     if (typeof window !== 'undefined') {
       const search = window.location.search || '';
       const hash = window.location.hash || '';
@@ -141,7 +142,7 @@ const MainNavigator: React.FC = () => {
         navigate('ADMIN_WEB_PORTAL');
       }
     }
-  }, []);
+  }, [authLoading, navigate]);
 
   // Android hardware back button handler
   useEffect(() => {
@@ -170,7 +171,14 @@ const MainNavigator: React.FC = () => {
       });
   }, []);
 
-  if (isLoading || authLoading) {
+  // Chỉ chặn bằng màn hình chờ ở lần tải đầu; các lần tải sau (đăng nhập, đăng ký, làm mới)
+  // không được gỡ màn hình hiện tại, nếu không form sẽ mất dữ liệu và thông báo lỗi
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
+  useEffect(() => {
+    if (!isLoading && !authLoading) setInitialLoadDone(true);
+  }, [isLoading, authLoading]);
+
+  if (!initialLoadDone) {
     return (
       <View style={[styles.loadingCenter, { paddingTop: insets.top }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -269,8 +277,6 @@ const MainNavigator: React.FC = () => {
         return <ManageNotificationsScreen />;
       case 'ADMIN_STATS':
         return <AdminStatsScreen />;
-      case 'ADMIN_WEB_PORTAL':
-        return <WebAdminPortal />;
 
       default:
         return <HomeScreen />;

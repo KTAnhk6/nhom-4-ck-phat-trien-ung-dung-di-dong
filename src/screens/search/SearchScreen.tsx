@@ -54,6 +54,7 @@ export const SearchScreen: React.FC = () => {
     filter.categoryId !== 'ALL' ||
     filter.district !== 'ALL' ||
     filter.minRating > 0 ||
+    filter.maxPrice > 0 ||
     filter.sortBy !== 'popular';
 
   return (

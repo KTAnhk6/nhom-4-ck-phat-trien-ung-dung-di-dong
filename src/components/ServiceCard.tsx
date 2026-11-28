@@ -29,10 +29,10 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
   layout = 'list',
   onPress,
 }) => {
-  if (!service) return null;
-
   const { navigateToDetail, isFavorite, toggleFavorite, categories } = useTourism();
   const { language } = useLanguage();
+  if (!service) return null;
+
   const serviceId = String(service.id || '');
   const favorited = isFavorite(serviceId);
 

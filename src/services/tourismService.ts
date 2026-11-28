@@ -13,7 +13,8 @@ import {
 } from '../types';
 import { API_CONFIG } from '../config/apiConfig';
 import { mockApiService } from './mockApiService';
-import { storageService } from './storageService';
+import { mysqlApiService } from './mysqlApiService';
+import { GUEST_USER, storageService } from './storageService';
 
 export function extractServiceNumericIndex(id?: string): number | null {
   if (!id) return null;
@@ -58,7 +59,7 @@ class TourismServiceManager {
       try {
         const remoteItem = await mockApiService.getServiceById(id);
         if (remoteItem) return remoteItem;
-      } catch (e) {
+      } catch {
         // fallback to storage
       }
     }
@@ -83,13 +84,22 @@ class TourismServiceManager {
           .replace(/[\u0300-\u036f]/g, '')
           .replace(/đ/g, 'd');
       const q = norm(searchQuery.trim());
+      // "cafe", "ca phe" và "coffee" được coi là cùng một từ
+      const synonymGroups = [['cafe', 'ca phe', 'coffee']];
+      const variants = [q];
+      for (const group of synonymGroups) {
+        const word = group.find(w => q.includes(w));
+        if (word) group.forEach(w => w !== word && variants.push(q.replace(word, w)));
+      }
+      const matches = (v?: string) => !!v && variants.some(x => norm(v).includes(x));
       result = result.filter(
         s =>
-          (s.name && norm(s.name).includes(q)) ||
-          (s.address && norm(s.address).includes(q)) ||
-          (s.district && norm(s.district).includes(q)) ||
-          (Array.isArray(s.tags) && s.tags.some(t => typeof t === 'string' && norm(t).includes(q))) ||
-          (s.description && norm(s.description).includes(q))
+          matches(s.name) ||
+          matches(s.categoryName) ||
+          matches(s.address) ||
+          matches(s.district) ||
+          (Array.isArray(s.tags) && s.tags.some(t => typeof t === 'string' && matches(t))) ||
+          matches(s.description)
       );
     }
 
@@ -208,6 +218,10 @@ class TourismServiceManager {
   }
 
   async recordServiceVisit(serviceId: string, incrementBy = 1): Promise<number> {
+    // Máy chủ tự cộng lượt xem (người thường chỉ +1), không ghi đè cả bảng dịch vụ
+    const serverCount = await mysqlApiService.recordVisit(serviceId, incrementBy);
+    if (serverCount !== null) return serverCount;
+
     const list = await storageService.getServices();
     const idx = list.findIndex(s => isSameServiceId(s.id, serviceId));
     if (idx !== -1) {
@@ -233,7 +247,7 @@ class TourismServiceManager {
           categories = remoteCats;
           await storageService.saveCategories(remoteCats);
         }
-      } catch (e) {
+      } catch {
         // fallback to storage
       }
     }
@@ -308,18 +322,15 @@ class TourismServiceManager {
    * - Đánh giá đang chờ duyệt (`status === 'pending'`) CHỈ hiển thị cho chính người đăng (`viewerUserId`),
    *   những người dùng khác chưa thể nhìn thấy cho tới khi Admin phê duyệt.
    */
-  async getReviewsForService(
-    serviceId: string,
-    viewerUserId?: string,
-    viewerUserName?: string
-  ): Promise<Review[]> {
+  async getReviewsForService(serviceId: string, viewerUserId?: string): Promise<Review[]> {
     const all = await storageService.getReviews();
     return all.filter(r => {
       if (!isSameServiceId(r.serviceId, serviceId)) return false;
       if (r.status === 'approved') return true;
       if (r.status === 'pending' && viewerUserId) {
         if (r.userId === viewerUserId) return true;
-        if (viewerUserName && r.userName === viewerUserName) return true;
+        // Máy chủ gán id riêng USR_GUEST_xxx cho đánh giá của khách và chỉ trả về đánh giá chờ duyệt của chính thiết bị này
+        return viewerUserId === GUEST_USER.id && r.userId.startsWith(`${GUEST_USER.id}_`);
       }
       return false;
     });

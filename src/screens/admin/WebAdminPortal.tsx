@@ -22,17 +22,16 @@ import {
 } from 'react-native';
 import { colors } from '../../theme/colors';
 import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
 import { useAuth } from '../../context/AuthContext';
 import { AdminStatsSummary, statsService } from '../../services/statsService';
+import { normalizeText } from '../../services/chatbotService';
 import { tourismService } from '../../services/tourismService';
 import { Review } from '../../types';
 
 type WebTab = 'OVERVIEW' | 'VISITORS_ALL' | 'REVIEWS';
 
 export const WebAdminPortal: React.FC = () => {
-  const { language } = useLanguage();
   const {
     navigate,
     navigateToDetail,
@@ -41,7 +40,7 @@ export const WebAdminPortal: React.FC = () => {
     deleteReview,
     recordServiceVisit,
   } = useTourism();
-  const { currentUser, switchDemoUser } = useAuth();
+  const { currentUser } = useAuth();
 
   const [activeTab, setActiveTab] = useState<WebTab>('OVERVIEW');
   const [stats, setStats] = useState<AdminStatsSummary | null>(null);
@@ -72,12 +71,15 @@ export const WebAdminPortal: React.FC = () => {
   };
 
   useEffect(() => {
-    // Đảm bảo đang ở quyền Admin khi mở cổng Web Admin
+    // Chỉ tài khoản Admin đã đăng nhập mới được ở lại cổng Web Admin
     if (currentUser?.role !== 'admin') {
-      switchDemoUser('admin');
+      navigate('LOGIN');
+      return;
     }
     loadAllData();
-  }, []);
+    // navigate/loadAllData được tạo mới mỗi lần render; chỉ chạy lại khi quyền người dùng đổi
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.role]);
 
   // Tự động mở rộng khung #phone-frame thành toàn màn hình Desktop trên Web
   useEffect(() => {
@@ -162,12 +164,12 @@ export const WebAdminPortal: React.FC = () => {
       list = list.filter(s => s.categoryId === selectedCategory);
     }
     if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+      const q = normalizeText(searchQuery);
       list = list.filter(
         s =>
-          s.name.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          s.categoryName.toLowerCase().includes(q)
+          normalizeText(s.name).includes(q) ||
+          normalizeText(s.district).includes(q) ||
+          normalizeText(s.categoryName).includes(q)
       );
     }
     if (sortBy === 'visits_desc') {

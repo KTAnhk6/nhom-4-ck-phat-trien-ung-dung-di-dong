@@ -9,6 +9,7 @@ import {
   Image,
   Linking,
   ScrollView,
+  ScrollViewInstance,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -56,7 +57,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
 
   const [reviews, setReviews] = useState<Review[]>([]);
   const [checkedIn, setCheckedIn] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const approvedReviews = reviews.filter(r => r.status === 'approved');
   const displayRating = approvedReviews.length > 0
@@ -78,15 +79,15 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
       shuffled[j] = tmp;
     }
     return shuffled.slice(0, 3);
-  }, [services, service?.id, service?.categoryId]);
+  }, [services, service]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
     setCheckedIn(false);
     if (id) {
-      tourismService.getReviewsForService(id, currentUser?.id, currentUser?.fullName).then(setReviews);
+      tourismService.getReviewsForService(id, currentUser?.id).then(setReviews);
     }
-  }, [id, currentUser?.id, currentUser?.fullName]);
+  }, [id, currentUser?.id]);
 
   if (!service) {
     return (
@@ -115,7 +116,8 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
   };
 
   // Xác định link Trang chủ chính thức (Cổng du lịch Lâm Đồng visitlamdong.vn hoặc website riêng)
-  const officialWebsiteUrl = useMemo(() => {
+  // Tính trực tiếp (không dùng hook) vì nằm sau lệnh return sớm khi chưa có service
+  const officialWebsiteUrl = (() => {
     const raw = (service.website || '').trim();
     if (raw && !raw.includes('maps.google.com') && !raw.includes('google.com/maps')) {
       return raw;
@@ -136,7 +138,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
       SRV_46_HOTEL_COLLINE: 'https://hotelcolline.com',
     };
     return officialMap[service.id] || 'https://visitlamdong.vn';
-  }, [service.id, service.website]);
+  })();
 
   // Link mở Google Maps dẫn đường chuẩn xác theo tọa độ GPS
   const googleMapsGpsUrl = `https://www.google.com/maps/search/?api=1&query=${service.latitude},${service.longitude}`;
@@ -332,7 +334,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           {/* Location Map Shortcut (Minh Anh) */}
           <TouchableOpacity
             style={styles.mapShortcut}
-            onPress={() => navigate('LOCATION_MAP')}
+            onPress={() => navigate('LOCATION_MAP', { serviceId: service.id })}
             activeOpacity={0.85}
           >
             <Text style={styles.mapShortcutIcon}>🗺️</Text>

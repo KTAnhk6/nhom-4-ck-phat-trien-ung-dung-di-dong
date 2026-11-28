@@ -5,6 +5,7 @@
 
 import { Role, User } from '../types';
 import { GUEST_USER, storageService } from './storageService';
+import { mysqlApiService } from './mysqlApiService';
 
 class AuthService {
   async login(usernameOrEmail: string, passwordPlain: string): Promise<{ success: boolean; user?: User; error?: string }> {
@@ -25,8 +26,8 @@ class AuthService {
     }
 
     // Mật khẩu mặc định: admin / admin123, các tài khoản mẫu khác / 123456
-    const passwords = await storageService.getPasswords();
-    if (passwords[user.username.toLowerCase()] !== passwordPlain) {
+    const isValid = await storageService.verifyPassword(user.username, passwordPlain);
+    if (!isValid) {
       return { success: false, error: 'Mật khẩu không chính xác' };
     }
 
@@ -47,6 +48,16 @@ class AuthService {
     passwordPlain: string;
     role?: Role;
   }): Promise<{ success: boolean; user?: User; error?: string }> {
+    if (!data.username.trim() || !data.email.trim() || !data.fullName.trim() || !data.passwordPlain) {
+      return { success: false, error: 'Vui lòng điền đầy đủ các thông tin bắt buộc (*)' };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+      return { success: false, error: 'Địa chỉ Email không hợp lệ' };
+    }
+    if (data.passwordPlain.length < 4) {
+      return { success: false, error: 'Mật khẩu phải có ít nhất 4 ký tự' };
+    }
+
     const users = await storageService.getUsers();
 
     if (data.username.trim().toLowerCase() === 'guest' || data.username.trim().toLowerCase() === 'khach') {
@@ -77,27 +88,50 @@ class AuthService {
 
     users.push(newUser);
     await storageService.saveUsers(users);
-    const passwords = await storageService.getPasswords();
-    passwords[newUser.username.toLowerCase()] = data.passwordPlain;
-    await storageService.savePasswords(passwords);
+    const passwordSaved = await storageService.setPassword(newUser.username, data.passwordPlain);
+    if (!passwordSaved) {
+      return { success: false, error: 'Không lưu được mật khẩu cho tài khoản mới, vui lòng thử lại' };
+    }
     return { success: true, user: newUser };
   }
 
-  async resetPassword(emailOrPhone: string, newPasswordPlain: string): Promise<{ success: boolean; error?: string }> {
-    const users = await storageService.getUsers();
-    const clean = emailOrPhone.trim().toLowerCase();
-
-    const user = users.find(
-      u => u.email.toLowerCase() === clean || u.phone.includes(clean)
-    );
-
-    if (!user) {
+  /** Bước 1 quên mật khẩu: máy chủ tạo mã OTP ngẫu nhiên và "gửi" (in ra terminal máy chủ). */
+  async requestPasswordOtp(emailOrPhone: string): Promise<{ success: boolean; error?: string }> {
+    if (!emailOrPhone.trim()) {
+      return { success: false, error: 'Vui lòng nhập Email hoặc Số điện thoại' };
+    }
+    const status = await mysqlApiService.requestPasswordOtp(emailOrPhone.trim());
+    if (status === null) {
+      return { success: false, error: 'Không kết nối được máy chủ, không thể gửi mã OTP' };
+    }
+    if (status === 404) {
       return { success: false, error: 'Không tìm thấy tài khoản với Email/SĐT này' };
     }
+    if (status !== 200) {
+      return { success: false, error: 'Không gửi được mã OTP, vui lòng thử lại' };
+    }
+    return { success: true };
+  }
 
-    const passwords = await storageService.getPasswords();
-    passwords[user.username.toLowerCase()] = newPasswordPlain;
-    await storageService.savePasswords(passwords);
+  /** Bước 2 quên mật khẩu: máy chủ kiểm tra OTP rồi mới đặt mật khẩu mới. */
+  async resetPassword(
+    emailOrPhone: string,
+    otp: string,
+    newPasswordPlain: string
+  ): Promise<{ success: boolean; error?: string }> {
+    const result = await mysqlApiService.resetPasswordWithOtp(emailOrPhone.trim(), otp.trim(), newPasswordPlain);
+    if (result === null) {
+      return { success: false, error: 'Không kết nối được máy chủ, vui lòng thử lại sau' };
+    }
+    if (!result.ok) {
+      if (result.error === 'OTP_INVALID') {
+        return { success: false, error: 'Mã OTP không chính xác' };
+      }
+      if (result.error === 'OTP_EXPIRED') {
+        return { success: false, error: 'Mã OTP đã hết hạn hoặc chưa được gửi, vui lòng gửi lại mã' };
+      }
+      return { success: false, error: 'Không đặt lại được mật khẩu, vui lòng thử lại' };
+    }
     return { success: true };
   }
 
@@ -134,6 +168,21 @@ class AuthService {
 
   async logout(): Promise<void> {
     await storageService.saveCurrentUser(null);
+  }
+
+  /**
+   * Khi mở lại app: người dùng đã lưu chỉ còn hiệu lực nếu máy chủ xác nhận token phiên.
+   * Không kết nối được máy chủ thì giữ nguyên (chế độ offline).
+   */
+  async restoreSession(storedUser: User | null): Promise<User | null> {
+    if (!storedUser || storedUser.role === 'guest') return storedUser;
+    const session = await mysqlApiService.getSession();
+    if (session === null) return storedUser;
+    if (session.user?.id !== storedUser.id) {
+      await storageService.saveCurrentUser(null);
+      return null;
+    }
+    return storedUser;
   }
 }
 

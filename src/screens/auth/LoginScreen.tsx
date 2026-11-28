@@ -20,12 +20,10 @@ import {
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTourism } from '../../context/TourismContext';
 
 export const LoginScreen: React.FC = () => {
-  const { t } = useLanguage();
   const { login, loginAsGuest, isLoading } = useAuth();
   const { navigate } = useTourism();
 
@@ -102,6 +100,8 @@ export const LoginScreen: React.FC = () => {
             }}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="next"
+            onSubmitEditing={handleLogin}
           />
 
           {/* Password Input */}
@@ -121,6 +121,8 @@ export const LoginScreen: React.FC = () => {
               if (errorMsg) setErrorMsg('');
             }}
             secureTextEntry
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
 
           {/* Submit Button */}

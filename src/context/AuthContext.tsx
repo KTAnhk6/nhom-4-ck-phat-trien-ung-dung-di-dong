@@ -16,7 +16,8 @@ interface AuthContextType {
   login: (usernameOrEmail: string, passwordPlain: string) => Promise<{ success: boolean; error?: string }>;
   loginAsGuest: () => Promise<void>;
   register: (data: { username: string; email: string; fullName: string; phone: string; passwordPlain: string; role?: Role }) => Promise<{ success: boolean; error?: string }>;
-  resetPassword: (emailOrPhone: string, newPasswordPlain: string) => Promise<{ success: boolean; error?: string }>;
+  requestPasswordOtp: (emailOrPhone: string) => Promise<{ success: boolean; error?: string }>;
+  resetPassword: (emailOrPhone: string, otp: string, newPasswordPlain: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (updates: Partial<User>) => Promise<User | null>;
   logout: () => Promise<void>;
   switchDemoUser: (role: 'admin' | 'user' | 'guest') => Promise<void>;
@@ -31,7 +32,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const initAuth = async () => {
       await storageService.initialize();
-      const user = await storageService.getCurrentUser();
+      const user = await authService.restoreSession(await storageService.getCurrentUser());
       setCurrentUser(user);
       setIsLoading(false);
     };
@@ -71,8 +72,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: result.success, error: result.error };
   };
 
-  const resetPassword = async (emailOrPhone: string, newPasswordPlain: string) => {
-    return await authService.resetPassword(emailOrPhone, newPasswordPlain);
+  const requestPasswordOtp = async (emailOrPhone: string) => {
+    return await authService.requestPasswordOtp(emailOrPhone);
+  };
+
+  const resetPassword = async (emailOrPhone: string, otp: string, newPasswordPlain: string) => {
+    return await authService.resetPassword(emailOrPhone, otp, newPasswordPlain);
   };
 
   const updateProfile = async (updates: Partial<User>) => {
@@ -123,6 +128,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         loginAsGuest,
         register,
+        requestPasswordOtp,
         resetPassword,
         updateProfile,
         logout,

@@ -5,12 +5,10 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -23,7 +21,6 @@ import { useAuth } from '../../context/AuthContext';
 import { ServiceCard } from '../../components/ServiceCard';
 import { DragScrollView } from '../../components/DragScrollView';
 import { RECOMMENDED_ROUTES } from '../../data/dalatData';
-import { mysqlApiService } from '../../services/mysqlApiService';
 import {
   fetchLiveDalatWeather,
   getRealisticFallbackDalatWeather,
@@ -39,10 +36,8 @@ export const HomeScreen: React.FC = () => {
     navigateToCategory,
     navigateToSearch,
     navigate,
-    refreshData,
   } = useTourism();
 
-  const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [weather, setWeather] = useState<LiveDalatWeather>(() =>
     getRealisticFallbackDalatWeather()
   );
@@ -60,28 +55,6 @@ export const HomeScreen: React.FC = () => {
     const interval = setInterval(loadLiveWeather, 10 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
-
-  const handleSyncMockApi = async () => {
-    setIsSyncing(true);
-    await refreshData();
-    const dbStatus = await mysqlApiService.getStatus();
-    setIsSyncing(false);
-    if (dbStatus && dbStatus.connected) {
-      Alert.alert(
-        '✅ Đã đồng bộ MySQL Database',
-        `Kết nối CSDL: ${dbStatus.config.database} (${dbStatus.config.host}:${dbStatus.config.port})\n` +
-          `• Điểm đến (services): ${dbStatus.tableCounts.services}\n` +
-          `• Danh mục (categories): ${dbStatus.tableCounts.categories}\n` +
-          `• Người dùng (users): ${dbStatus.tableCounts.users}\n` +
-          `• Đánh giá (reviews): ${dbStatus.tableCounts.reviews}`
-      );
-    } else {
-      Alert.alert(
-        '✅ Đã đồng bộ dữ liệu',
-        `Đã cập nhật dữ liệu thành công!\nHiện có ${services.length} điểm đến du lịch Đà Lạt đang hoạt động.`
-      );
-    }
-  };
 
   const featuredScrollRef = React.useRef<any>(null);
   const [scrollOffset, setScrollOffset] = useState<number>(0);
@@ -534,13 +507,13 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.borderLight,
   },
   weatherLocationText: {
-    fontFamily: typography.fontMono,
+    fontFamily: typography.fontSans,
     fontSize: 10,
     fontWeight: '700',
     color: colors.primary,
   },
   weatherUpdateText: {
-    fontFamily: typography.fontMono,
+    fontFamily: typography.fontSans,
     fontSize: 9,
     color: colors.textMuted,
   },
@@ -570,7 +543,7 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   weatherMinMax: {
-    fontFamily: typography.fontMono,
+    fontFamily: typography.fontSans,
     fontSize: 11,
     fontWeight: '600',
     color: colors.textMuted,
@@ -620,7 +593,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   weatherMetricValue: {
-    fontFamily: typography.fontMono,
+    fontFamily: typography.fontSans,
     fontSize: 11,
     fontWeight: '700',
     color: colors.text,

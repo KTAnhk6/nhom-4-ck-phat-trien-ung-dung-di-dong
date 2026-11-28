@@ -22,9 +22,10 @@ import { borderRadius, shadows, spacing } from '../../theme/spacing';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
 import { AdminStatsSummary, statsService } from '../../services/statsService';
+import { normalizeText } from '../../services/chatbotService';
 
 export const AdminStatsScreen: React.FC = () => {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const { goBack, navigateToDetail, navigate, recordServiceVisit } = useTourism();
 
   const [stats, setStats] = useState<AdminStatsSummary | null>(null);
@@ -55,12 +56,12 @@ export const AdminStatsScreen: React.FC = () => {
       list = list.filter(s => s.categoryId === selectedCategory);
     }
     if (searchSpot.trim()) {
-      const q = searchSpot.toLowerCase().trim();
+      const q = normalizeText(searchSpot);
       list = list.filter(
         s =>
-          s.name.toLowerCase().includes(q) ||
-          s.district.toLowerCase().includes(q) ||
-          s.categoryName.toLowerCase().includes(q)
+          normalizeText(s.name).includes(q) ||
+          normalizeText(s.district).includes(q) ||
+          normalizeText(s.categoryName).includes(q)
       );
     }
     if (sortBy === 'visits_desc') {

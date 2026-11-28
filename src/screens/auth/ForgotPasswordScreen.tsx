@@ -23,30 +23,31 @@ import { useTourism } from '../../context/TourismContext';
 
 export const ForgotPasswordScreen: React.FC = () => {
   const { t } = useLanguage();
-  const { resetPassword } = useAuth();
+  const { requestPasswordOtp, resetPassword } = useAuth();
   const { navigate, goBack } = useTourism();
 
   const [step, setStep] = useState<1 | 2>(1);
-  const [accountInput, setAccountInput] = useState('tuananh@wander.vn');
-  const [otpCode, setOtpCode] = useState('123456');
+  const [accountInput, setAccountInput] = useState('');
+  const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
 
-  const handleRequestOtp = () => {
-    if (!accountInput.trim()) {
-      setErrorMsg('Vui lòng nhập Email hoặc Số điện thoại');
+  const handleRequestOtp = async () => {
+    const res = await requestPasswordOtp(accountInput);
+    if (!res.success) {
+      setErrorMsg(res.error || 'Không gửi được mã OTP');
       return;
     }
     setErrorMsg('');
-    setInfoMsg('Mã OTP 6 số đã được gửi (Mã mặc định: 123456)');
+    setInfoMsg('Mã OTP 6 số đã được gửi, có hiệu lực trong 5 phút (bản demo: xem mã ở terminal chạy máy chủ)');
     setStep(2);
   };
 
   const handleConfirmReset = async () => {
-    if (otpCode !== '123456') {
-      setErrorMsg('Mã xác thực OTP không chính xác (Thử 123456)');
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setErrorMsg('Vui lòng nhập mã OTP gồm 6 chữ số');
       return;
     }
     if (!newPassword || newPassword.length < 4) {
@@ -58,7 +59,7 @@ export const ForgotPasswordScreen: React.FC = () => {
       return;
     }
 
-    const res = await resetPassword(accountInput, newPassword);
+    const res = await resetPassword(accountInput, otpCode, newPassword);
     if (res.success) {
       Alert.alert(
         'Thành công',
@@ -130,7 +131,7 @@ export const ForgotPasswordScreen: React.FC = () => {
               <Text style={styles.inputLabel}>{t('otpCode')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="123456"
+                placeholder="______"
                 placeholderTextColor={colors.textLight}
                 value={otpCode}
                 onChangeText={setOtpCode}

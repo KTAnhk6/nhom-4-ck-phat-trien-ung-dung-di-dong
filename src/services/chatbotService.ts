@@ -22,6 +22,17 @@ export function normalizeText(str: string): string {
     .trim();
 }
 
+// Lowercase but keep Vietnamese tones, strip punctuation
+function lowerKeepTones(str: string): string {
+  if (!str) return '';
+  return str
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // Checks if a phrase exists with word boundaries
 export function hasPhrase(haystack: string, phrase: string): boolean {
   const h = ` ${normalizeText(haystack)} `;
@@ -112,6 +123,17 @@ const SPOT_KEY_ALIASES: Record<string, string[]> = {
   SRV_49_NHA_BEN_RUNG: ['nha ben rung'],
   SRV_50_LA_NHA_HOMESTAY: ['la nha', 'la nha homestay'],
 };
+
+// Check if message is only a greeting ("xin chào", "hello", "chào bạn", etc.)
+const GREETING_WORDS = new Set([
+  'xin', 'chao', 'hello', 'hi', 'hey', 'alo', 'ban', 'oi', 'nhe', 'a', 'ad', 'bot', 'shop', 'buoi', 'sang', 'trua', 'toi',
+]);
+export function isGreetingOnly(textNorm: string): boolean {
+  const tokens = textNorm.split(' ').filter(Boolean);
+  if (tokens.length === 0) return false;
+  const hasGreeting = tokens.some(t => ['chao', 'hello', 'hi', 'hey', 'alo'].includes(t));
+  return hasGreeting && tokens.every(t => GREETING_WORDS.has(t));
+}
 
 // Check if message is a continuation intent ("thêm đi", "quán khác", "tiếp đi", etc.)
 export function isContinuationIntent(textNorm: string): boolean {
@@ -303,6 +325,13 @@ class DalatChatbotService {
         recommended = featured.length > 0 ? featured : allServices.slice(0, 3);
         responseText = `🌿 Bạn đang muốn tìm thêm về quán cà phê view đẹp, địa điểm ăn uống đặc sản, homestay hay các điểm check-in tham quan? Bạn hãy nhắn cụ thể sở thích của mình nhé! Tạm thời mình gửi bạn vài tọa độ tiêu biểu:`;
       }
+    }
+    // =========================================================================
+    // CASE G: Greeting only ("xin chào") - answer politely, no recommendations
+    // =========================================================================
+    else if (isGreetingOnly(textNorm)) {
+      responseText =
+        '👋 Xin chào! Mình là trợ lý du lịch Đà Lạt. Bạn muốn tìm quán cà phê view đẹp, món ngon đặc sản, homestay hay địa điểm tham quan? Hãy nhắn cho mình nhé!';
     }
     // =========================================================================
     // CASE B: Direct Specific Place Match by Name / Alias
@@ -550,21 +579,27 @@ class DalatChatbotService {
       }
       // 8. Robust Fuzzy Keyword Matcher with Stop Words Filtering
       else {
+        // Nếu người dùng gõ có dấu thì so khớp giữ nguyên dấu, tránh nhầm "đội" với "đồi", "phở" với "phố"
+        const typedWithTones = lowerKeepTones(textRaw) !== textNorm;
+        const prepare = typedWithTones ? lowerKeepTones : normalizeText;
+
         // Filter out stop words and short tokens (< 3 chars)
-        const contentTokens = textNorm
+        const contentTokens = prepare(textRaw)
           .split(/\s+/)
-          .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+          .filter(w => normalizeText(w).length >= 3 && !STOP_WORDS.has(normalizeText(w)));
 
         if (contentTokens.length > 0) {
           const scored = allServices.map(s => {
             let score = 0;
-            const nameNorm = ` ${normalizeText(s.name)} `;
-            const descNorm = ` ${normalizeText(s.description)} `;
-            const tagsNorm = s.tags.map(t => ` ${normalizeText(t)} `).join(' ');
-            const addrNorm = ` ${normalizeText(s.address)} `;
+            let matchedTokens = 0;
+            const nameNorm = ` ${prepare(s.name)} `;
+            const descNorm = ` ${prepare(s.description)} `;
+            const tagsNorm = s.tags.map(t => ` ${prepare(t)} `).join(' ');
+            const addrNorm = ` ${prepare(s.address)} `;
 
             contentTokens.forEach(token => {
               const paddedToken = ` ${token} `;
+              const before = score;
               if (nameNorm.includes(paddedToken)) score += 8;
               else if (nameNorm.includes(token)) score += 4;
 
@@ -573,7 +608,13 @@ class DalatChatbotService {
 
               if (descNorm.includes(paddedToken)) score += 3;
               if (addrNorm.includes(paddedToken)) score += 2;
+              if (score > before) matchedTokens++;
             });
+
+            // Chỉ coi là phù hợp khi khớp ít nhất một nửa số từ khóa trong câu hỏi
+            if (matchedTokens * 2 < contentTokens.length) {
+              score = 0;
+            }
 
             // Don't repeat already shown places
             if (ctx.recommendedServiceIds.has(s.id)) {
@@ -605,7 +646,7 @@ class DalatChatbotService {
             recommended = allServices.filter(s => s.isFeatured).slice(0, 3);
           }
           responseText =
-            `🌿 Mình đã ghi nhận câu hỏi của bạn! Dưới đây là những điểm đến đặc sắc và được du khách yêu thích nhất tại Đà Lạt hôm nay:`;
+            `🤔 Xin lỗi, mình chưa tìm thấy địa điểm nào khớp với "${textRaw}". Mình chuyên gợi ý quán cafe, món ăn, điểm tham quan và chỗ nghỉ ở Đà Lạt — bạn thử hỏi cụ thể hơn nhé! Trong lúc đó, đây là vài điểm đến được yêu thích nhất:`;
         }
       }
     }

@@ -20,12 +20,10 @@ import {
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTourism } from '../../context/TourismContext';
 
 export const RegisterScreen: React.FC = () => {
-  const { t } = useLanguage();
   const { register, isLoading } = useAuth();
   const { navigate, goBack } = useTourism();
 
@@ -40,6 +38,10 @@ export const RegisterScreen: React.FC = () => {
   const handleRegister = async () => {
     if (!fullName.trim() || !username.trim() || !email.trim() || !password) {
       setErrorMsg('Vui lòng điền đầy đủ các thông tin bắt buộc (*)');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMsg('Email không hợp lệ');
       return;
     }
     if (password !== confirmPassword) {

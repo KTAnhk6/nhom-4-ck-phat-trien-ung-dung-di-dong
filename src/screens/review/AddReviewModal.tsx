@@ -38,7 +38,7 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
 }) => {
   const { t, language } = useLanguage();
   const { currentUser, isGuest } = useAuth();
-  const { addReview, navigate } = useTourism();
+  const { addReview } = useTourism();
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
@@ -88,7 +88,7 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
           : 'Your review has been recorded! Currently only you can see this review. Once approved by Admin, it will be publicly visible to all other users.'
       );
       onSuccess();
-    } catch (e) {
+    } catch {
       Alert.alert(
         language === 'vi' ? 'Lỗi' : 'Error',
         language === 'vi' ? 'Không thể gửi đánh giá, vui lòng thử lại' : 'Could not submit review, please try again'

@@ -3,7 +3,7 @@
  * Detailed tourist ratings, star breakdown bar chart, and review list with add review trigger.
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -37,20 +37,16 @@ export const ReviewListScreen: React.FC<ReviewListScreenProps> = ({ serviceId })
   const [reviews, setReviews] = useState<Review[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
 
-  const loadReviews = async () => {
+  const loadReviews = useCallback(async () => {
     if (id) {
-      const data = await tourismService.getReviewsForService(
-        id,
-        currentUser?.id,
-        currentUser?.fullName
-      );
+      const data = await tourismService.getReviewsForService(id, currentUser?.id);
       setReviews(data);
     }
-  };
+  }, [id, currentUser?.id]);
 
   useEffect(() => {
     loadReviews();
-  }, [id, currentUser?.id, currentUser?.fullName]);
+  }, [loadReviews]);
 
   if (!service) {
     return (

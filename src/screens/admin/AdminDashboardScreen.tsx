@@ -32,7 +32,7 @@ export const AdminDashboardScreen: React.FC = () => {
   const [stats, setStats] = useState<AdminStatsSummary | null>(null);
   const [isTestingApi, setIsTestingApi] = useState<boolean>(false);
   const [apiStatus, setApiStatus] = useState<'idle' | 'connected' | 'fallback'>('idle');
-  const [apiMessage, setApiMessage] = useState<string>('');
+  const [, setApiMessage] = useState<string>('');
   const [isSeeding, setIsSeeding] = useState<boolean>(false);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export const AdminDashboardScreen: React.FC = () => {
     {
       id: 'ADMIN_CATEGORIES',
       title: t('manageCategories'),
-      desc: language === 'vi' ? 'Quản lý 5 danh mục chính và kiểm tra ràng buộc' : 'Manage 5 main categories and check constraints',
+      desc: language === 'vi' ? 'Quản lý các danh mục chính và kiểm tra ràng buộc' : 'Manage main categories and check constraints',
       icon: '📁',
       color: colors.accent,
       count: stats?.totalCategories || 0,

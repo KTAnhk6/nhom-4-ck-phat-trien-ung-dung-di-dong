@@ -54,6 +54,8 @@ export const AppOpenAd: React.FC<AppOpenAdProps> = ({ onClose }) => {
     }, 1000);
 
     return () => clearInterval(interval);
+    // handleCloseAd được tạo mới mỗi lần render; thêm vào deps sẽ reset bộ đếm 15 giây liên tục
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
   const [showVoucherModal, setShowVoucherModal] = useState<boolean>(false);

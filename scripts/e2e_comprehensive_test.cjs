@@ -55,6 +55,12 @@ assert(userCount >= 5, `Có 5 tài khoản người dùng và quản trị viên
 const reviewCount = db.prepare("SELECT COUNT(*) as count FROM reviews;").get().count;
 assert(reviewCount >= 150, `Có dữ liệu đánh giá thực tế (Thực tế: ${reviewCount} đánh giá)`);
 
+// Yêu thích & lịch sử tìm kiếm phải lưu riêng theo từng người dùng
+const favCols = db.prepare('PRAGMA table_info(favorites);').all().map(c => c.name);
+const histCols = db.prepare('PRAGMA table_info(search_history);').all().map(c => c.name);
+assert(favCols.includes('user_id'), "Bảng 'favorites' có cột user_id (yêu thích riêng từng người dùng)");
+assert(histCols.includes('user_id'), "Bảng 'search_history' có cột user_id (lịch sử riêng từng người dùng)");
+
 const sqlDumpContent = fs.readFileSync(sqlDumpPath, 'utf8');
 assert(sqlDumpContent.includes('CREATE TABLE `services`'), "File dalat_wander_mysql.sql chứa định nghĩa bảng services chuẩn MySQL");
 assert(sqlDumpContent.includes('INSERT INTO `reviews`'), "File dalat_wander_mysql.sql chứa dữ liệu INSERT reviews chuẩn MySQL");
@@ -105,6 +111,12 @@ assert(regularUser && regularUser.role === 'user', "Tài khoản Người dùng 
 const adminPassword = db.prepare("SELECT * FROM user_passwords WHERE username = 'admin';").get();
 assert(adminPassword && adminPassword.password_plain === 'admin123', "Mật khẩu Quản trị viên được lưu đúng (admin123)");
 
+const pluginContent = fs.readFileSync(path.join(projectRoot, 'src', 'server', 'mysqlVitePlugin.ts'), 'utf8');
+assert(
+  !pluginContent.includes("'/api/mysql/passwords'") && pluginContent.includes("'/api/mysql/auth/verify'"),
+  'API không còn endpoint trả toàn bộ mật khẩu (/passwords); mật khẩu được kiểm tra trên máy chủ (/auth/verify)'
+);
+
 console.log('\n----------------------------------------------------------------');
 
 // -----------------------------------------------------------------------------
@@ -151,105 +163,44 @@ console.log('\n----------------------------------------------------------------'
 // -----------------------------------------------------------------------------
 console.log('🤖 5. KIỂM THỬ TOÀN DIỆN CHATBOT DU LỊCH ĐÀ LẠT AI (Ngữ cảnh đa lượt)');
 
-// Khởi tạo logic chatbot tương ứng với chatbotService.ts
-function normalizeText(str) {
-  if (!str) return '';
-  return str
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function hasPhrase(haystack, phrase) {
-  const h = ` ${normalizeText(haystack)} `;
-  const p = ` ${normalizeText(phrase)} `;
-  return h.includes(p);
-}
-
-function hasAnyWord(haystack, words) {
-  const tokens = new Set(normalizeText(haystack).split(' ').filter(Boolean));
-  return words.some(w => tokens.has(w));
-}
-
-function isContinuationIntent(textNorm) {
-  const continuationPhrases = [
-    'them di', 'cho them', 'cho them di', 'them nua', 'them vai', 'them quan',
-    'them cho', 'them diem', 'nua di', 'tiep di', 'tiep theo', 'goi y tiep',
-    'goi y them', 'xem them', 'con quan nao', 'con cho nao', 'con diem nao',
-    'con khong', 'con nua khong', 'quan khac', 'cho khac', 'diem khac',
-    'mon khac', 'doi cho khac', 'khac di', 'more', 'next', 'another'
-  ];
-  if (continuationPhrases.some(p => textNorm.includes(p))) return true;
-  const tokens = textNorm.split(' ').filter(Boolean);
-  if (tokens.length <= 3) {
-    if (tokens.some(t => ['them', 'nua', 'tiep', 'khac', 'more', 'next'].includes(t))) return true;
+// Nạp chatbotService.ts / tourismService.ts THẬT của ứng dụng qua Vite SSR (không viết lại logic)
+// Ngoài trình duyệt không gọi được /api/mysql nên dịch vụ dùng dữ liệu gốc trong src/data.
+let viteServer = null;
+async function loadAppModule(file) {
+  if (!viteServer) {
+    const { pathToFileURL } = require('url');
+    const { createServer } = await import(pathToFileURL(require.resolve('vite', { paths: [projectRoot] })).href);
+    viteServer = await createServer({
+      root: projectRoot,
+      configFile: false,
+      logLevel: 'error',
+      appType: 'custom',
+      server: { middlewareMode: true, hmr: false },
+      optimizeDeps: { noDiscovery: true, include: [] },
+      ssr: { noExternal: ['@react-native-async-storage/async-storage'] },
+      define: { __DEV__: 'true' },
+      resolve: {
+        alias: {
+          'react-native/Libraries/Utilities/codegenNativeComponent': path.join(projectRoot, 'src', 'mockCodegen.ts'),
+          'react-native-google-mobile-ads': path.join(projectRoot, 'src', 'mockGoogleMobileAds.tsx'),
+          'react-native': 'react-native-web',
+        },
+      },
+    });
   }
-  return false;
+  return await viteServer.ssrLoadModule(file);
 }
 
 // Chạy kịch bản hội thoại đa lượt từng bước:
 let chatHistory = [];
-const allDbServices = db.prepare("SELECT * FROM services;").all().map(s => ({
-  ...s,
-  categoryId: s.category_id,
-  tags: JSON.parse(s.tags_json || '[]')
-}));
+let chatbotModule = null;
+const hasPhrase = (haystack, phrase) => chatbotModule.hasPhrase(haystack, phrase);
 
 async function simulateChatTurn(prompt) {
-  const textNorm = normalizeText(prompt);
-  const isContinuation = isContinuationIntent(textNorm);
-
-  // Lấy ngữ cảnh cũ
-  const recommendedIds = new Set();
-  let lastCategory = null;
-  for (let i = chatHistory.length - 1; i >= 0; i--) {
-    const msg = chatHistory[i];
-    if (msg.recommendedServices) {
-      msg.recommendedServices.forEach(s => recommendedIds.add(s.id));
-    }
-    if (!lastCategory && msg.contextCategory) {
-      lastCategory = msg.contextCategory;
-    }
-  }
-
-  let recommended = [];
-  let responseCategory = lastCategory;
-
-  if (isContinuation && lastCategory) {
-    // Kế thừa danh mục cũ, loại trừ các quán đã hiển thị
-    const pool = allDbServices.filter(s => s.categoryId === lastCategory && !recommendedIds.has(s.id));
-    recommended = pool.slice(0, 3);
-  } else if (hasAnyWord(textNorm, ['cafe', 'coffee']) || hasPhrase(textNorm, 'ca phe') || hasPhrase(textNorm, 'quan cafe')) {
-    responseCategory = 'CAT_CAFE';
-    const cafes = allDbServices.filter(s => s.categoryId === 'CAT_CAFE');
-    if (textNorm.includes('1 quan') || textNorm.includes('mot quan') || textNorm.includes('1')) {
-      recommended = [cafes[0]];
-    } else {
-      recommended = cafes.slice(0, 3);
-    }
-  } else if (hasAnyWord(textNorm, ['an', 'food', 'lau', 'nuong']) || hasPhrase(textNorm, 'an uong') || hasPhrase(textNorm, 'mon ngon')) {
-    responseCategory = 'CAT_FOOD';
-    const foods = allDbServices.filter(s => s.categoryId === 'CAT_FOOD');
-    recommended = foods.slice(0, 3);
-  } else if (hasAnyWord(textNorm, ['hotel', 'resort', 'homestay']) || hasPhrase(textNorm, 'khach san') || hasPhrase(textNorm, 'cho o')) {
-    responseCategory = 'CAT_STAY';
-    const stays = allDbServices.filter(s => s.categoryId === 'CAT_STAY');
-    recommended = stays.slice(0, 3);
-  }
-
-  const botMsg = {
-    sender: 'bot',
-    text: `Gợi ý ${recommended.length} địa điểm`,
-    recommendedServices: recommended,
-    contextCategory: responseCategory
-  };
-
-  chatHistory.push({ sender: 'user', text: prompt }, botMsg);
+  if (!chatbotModule) chatbotModule = await loadAppModule('/src/services/chatbotService.ts');
+  const userMsg = { id: `USR_${chatHistory.length}`, sender: 'user', text: prompt, timestamp: new Date().toISOString() };
+  const botMsg = await chatbotModule.chatbotService.processUserMessage(prompt, [...chatHistory, userMsg]);
+  chatHistory.push(userMsg, botMsg);
   return botMsg;
 }
 
@@ -280,6 +231,18 @@ async function runAllTests() {
   const turn5 = await simulateChatTurn("thêm đi");
   assert(turn5.recommendedServices.every(s => s.categoryId === 'CAT_FOOD'), "Lượt 5: 'thêm đi' kế thừa đúng chủ đề Ẩm thực (CAT_FOOD)");
   assert(!turn5.recommendedServices.some(s => turn4.recommendedServices.map(x => x.id).includes(s.id)), "Lượt 5: Không trùng lặp các món ăn ở lượt 4");
+
+  // Lời chào: "xin chào" phải được đáp lại bằng lời chào, không gợi ý nhầm "Lẩu Bò Ba Toa" (chao ớt)
+  chatbotModule.chatbotService.resetSession();
+  const greet = await chatbotModule.chatbotService.processUserMessage('xin chào');
+  assert(greet.text.includes('Xin chào') && greet.recommendedServices.length === 0, `Chatbot: 'xin chào' được chào lại, không gợi ý địa điểm (Thực tế: ${greet.text.slice(0, 40)}...)`);
+
+  // Tìm kiếm thật của tourismService: "cafe" phải ra đủ 12 quán cà phê (kể cả quán chỉ ghi "cà phê")
+  const { tourismService } = await loadAppModule('/src/services/tourismService.ts');
+  const appServices = await tourismService.getAllServices();
+  const cafeSearch = await tourismService.filterAndSortServices(appServices, 'cafe', { categoryId: 'ALL' });
+  const cafeHits = cafeSearch.filter(s => s.categoryId === 'CAT_CAFE').length;
+  assert(cafeHits === 12, `Tìm kiếm 'cafe' trả về đủ 12 quán cà phê (Thực tế: ${cafeHits})`);
 
   console.log('\n----------------------------------------------------------------');
 
@@ -345,6 +308,8 @@ async function runAllTests() {
   // -----------------------------------------------------------------------------
   // MODULE 8: TỔNG KẾT KẾT QUẢ KIỂM THỬ
   // -----------------------------------------------------------------------------
+  if (viteServer) await viteServer.close();
+
   console.log('📊 TỔNG KẾT KẾT QUẢ KIỂM THỬ:');
   console.log(`  - Tổng số tiêu chí kiểm thử : ${passedTests + failedTests}`);
   console.log(`  - Đạt (PASS)                 : ${passedTests}`);
