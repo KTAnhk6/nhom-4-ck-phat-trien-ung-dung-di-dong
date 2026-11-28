@@ -11,7 +11,6 @@
 
 import React, { useState, useEffect } from 'react';
 import {
-  Image,
   Modal,
   StyleSheet,
   Text,
@@ -45,10 +44,6 @@ export const AdEventType = {
   CLICKED: 'clicked',
 };
 
-// Global event bus for Interstitial show triggers
-type Listener = () => void;
-let globalShowInterstitial: ((resolve: () => void) => void) | null = null;
-
 export class InterstitialAd {
   private adUnitId: string;
   private listeners: Map<string, Set<Function>> = new Map();
@@ -58,7 +53,7 @@ export class InterstitialAd {
     this.adUnitId = adUnitId;
   }
 
-  static createForAdRequest(adUnitId: string, options?: any): InterstitialAd {
+  static createForAdRequest(adUnitId: string, _options?: any): InterstitialAd {
     return new InterstitialAd(adUnitId);
   }
 
@@ -121,8 +116,6 @@ export interface BannerAdProps {
 }
 
 export const BannerAd: React.FC<BannerAdProps> = ({
-  unitId,
-  size = BannerAdSize.ANCHORED_ADAPTIVE_BANNER,
   onAdLoaded,
 }) => {
   const [modalVisible, setModalVisible] = useState(false);
@@ -314,177 +307,5 @@ const bannerStyles = StyleSheet.create({
     color: '#FFF',
     fontSize: 12,
     fontWeight: '700',
-  },
-});
-
-const interStyles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(10, 20, 25, 0.88)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 16,
-  },
-  phoneContainer: {
-    width: '100%',
-    maxWidth: 440,
-    height: '100%',
-    maxHeight: 900,
-    backgroundColor: '#000000',
-    position: 'relative',
-    justifyContent: 'space-between',
-    overflow: 'hidden',
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 25 },
-    shadowOpacity: 0.65,
-    shadowRadius: 35,
-    elevation: 24,
-  },
-  backgroundImage: {
-    ...(StyleSheet.absoluteFill as any),
-    width: '100%',
-    height: '100%',
-    resizeMode: 'cover',
-  },
-  darkOverlay: {
-    ...(StyleSheet.absoluteFill as any),
-    backgroundColor: 'rgba(0, 0, 0, 0.52)',
-  },
-  header: {
-    paddingTop: 24,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  badgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  adBadge: {
-    backgroundColor: '#F59E0B',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  adBadgeText: {
-    color: '#FFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  brandText: {
-    color: '#FFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  subBrandText: {
-    color: 'rgba(255, 255, 255, 0.65)',
-    fontSize: 8,
-  },
-  closeBtn: {
-    backgroundColor: '#F59E0B',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 4,
-  },
-  closeBtnText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  ruleBadgeContainer: {
-    paddingHorizontal: 16,
-    marginTop: 10,
-    zIndex: 10,
-  },
-  ruleBadge: {
-    backgroundColor: 'rgba(27, 77, 62, 0.85)',
-    borderWidth: 1,
-    borderColor: '#4ADE80',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    alignSelf: 'flex-start',
-  },
-  ruleBadgeText: {
-    color: '#E8F5E9',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  body: {
-    paddingHorizontal: 20,
-    paddingBottom: 35,
-    zIndex: 10,
-  },
-  categoryBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#E76F51',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
-    marginBottom: 8,
-  },
-  categoryBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '900',
-    color: '#FFF',
-    lineHeight: 28,
-    textShadowColor: 'rgba(0, 0, 0, 0.8)',
-    textShadowRadius: 8,
-    marginBottom: 6,
-  },
-  desc: {
-    fontSize: 13,
-    color: 'rgba(255,255,255,0.9)',
-    lineHeight: 18,
-    textShadowColor: 'rgba(0, 0, 0, 0.6)',
-    textShadowRadius: 4,
-    marginBottom: 10,
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 16,
-  },
-  continueBtn: {
-    backgroundColor: colors.primary,
-    paddingVertical: 14,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#4ADE80',
-    marginBottom: 10,
-  },
-  continueBtnText: {
-    color: '#FFF',
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  footerNote: {
-    color: 'rgba(255, 255, 255, 0.75)',
-    fontSize: 11,
-    textAlign: 'center',
-    fontWeight: '500',
   },
 });

@@ -20,12 +20,10 @@ import {
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTourism } from '../../context/TourismContext';
 
 export const LoginScreen: React.FC = () => {
-  const { t } = useLanguage();
   const { login, loginAsGuest, isLoading } = useAuth();
   const { navigate } = useTourism();
 
@@ -102,6 +100,8 @@ export const LoginScreen: React.FC = () => {
             }}
             autoCapitalize="none"
             autoCorrect={false}
+            returnKeyType="next"
+            onSubmitEditing={handleLogin}
           />
 
           {/* Password Input */}
@@ -121,6 +121,8 @@ export const LoginScreen: React.FC = () => {
               if (errorMsg) setErrorMsg('');
             }}
             secureTextEntry
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
 
           {/* Submit Button */}
@@ -144,7 +146,7 @@ export const LoginScreen: React.FC = () => {
             <View style={styles.dividerLine} />
           </View>
 
-          {/* Guest Direct Access (Khách không cần đăng nhập) */}
+          {/* Guest Direct Access (Khách không bị giới hạn chức năng) */}
           <TouchableOpacity
             style={styles.guestBtn}
             onPress={handleGuestAccess}
@@ -152,7 +154,28 @@ export const LoginScreen: React.FC = () => {
           >
             <Text style={styles.guestBtnTitle}>✦ Tiếp tục với tư cách Khách</Text>
             <Text style={styles.guestBtnSubtitle}>
-              Khám phá không cần đăng nhập (Giới hạn tính năng đánh giá & lưu yêu thích)
+              Trải nghiệm đầy đủ mọi chức năng (Đánh giá, Lưu yêu thích, Bản đồ, Chatbot AI - Không giới hạn)
+            </Text>
+          </TouchableOpacity>
+
+          {/* Direct Web Admin Portal Shortcut */}
+          <TouchableOpacity
+            style={[
+              styles.guestBtn,
+              {
+                marginTop: 8,
+                backgroundColor: colors.primaryMuted,
+                borderColor: colors.primary,
+              },
+            ]}
+            onPress={() => navigate('ADMIN_WEB_PORTAL')}
+            activeOpacity={0.85}
+          >
+            <Text style={[styles.guestBtnTitle, { color: colors.primary }]}>
+              🖥️ Mở Cổng Quản Trị Web (Web Admin Portal)
+            </Text>
+            <Text style={styles.guestBtnSubtitle}>
+              Thống kê địa điểm đông khách nhất, Top 10 điểm đến, 50 địa điểm & Duyệt đánh giá trên Web
             </Text>
           </TouchableOpacity>
 

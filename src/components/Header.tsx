@@ -56,15 +56,20 @@ export const Header: React.FC<HeaderProps> = ({
             <View style={styles.subtitleRow}>
               <Text style={styles.subtitleText}>{t('dalatScope')}</Text>
               {isAdmin ? (
-                <View style={styles.adminBadge}>
-                  <Text style={styles.adminBadgeText}>ADMIN</Text>
-                </View>
+                <TouchableOpacity
+                  style={styles.adminBadge}
+                  onPress={() => navigate('ADMIN_WEB_PORTAL')}
+                >
+                  <Text style={styles.adminBadgeText}>ADMIN • WEB ↗</Text>
+                </TouchableOpacity>
               ) : isGuest ? (
                 <TouchableOpacity
                   style={styles.guestBadge}
                   onPress={() => navigate('LOGIN')}
                 >
-                  <Text style={styles.guestBadgeText}>KHÁCH</Text>
+                  <Text style={styles.guestBadgeText}>
+                    {language === 'vi' ? 'KHÁCH' : 'GUEST'}
+                  </Text>
                 </TouchableOpacity>
               ) : null}
             </View>

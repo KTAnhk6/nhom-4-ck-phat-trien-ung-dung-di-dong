@@ -9,6 +9,7 @@ import {
   Image,
   Linking,
   ScrollView,
+  ScrollViewInstance,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -19,6 +20,7 @@ import { borderRadius, shadows, spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
+import { useAuth } from '../../context/AuthContext';
 import { RatingStars } from '../../components/RatingStars';
 import { ServiceCard } from '../../components/ServiceCard';
 import { AdBanner } from '../../components/AdBanner';
@@ -30,23 +32,39 @@ interface ServiceDetailScreenProps {
 }
 
 export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ serviceId }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const { currentUser } = useAuth();
   const {
     services,
+    categories,
     goBack,
     isFavorite,
     toggleFavorite,
     navigateToReviews,
     navigate,
     currentScreen,
+    recordServiceVisit,
   } = useTourism();
 
   const id = serviceId || currentScreen.serviceId;
   const service = services.find(s => isSameServiceId(s.id, id));
   const favorited = service ? isFavorite(service.id) : false;
 
+  const matchedCat = categories?.find(c => c.id === service?.categoryId);
+  const displayCategoryName = matchedCat
+    ? (language === 'vi' ? matchedCat.nameVi : matchedCat.name)
+    : (service?.categoryName || (language === 'vi' ? 'Dịch vụ Đà Lạt' : 'Dalat Service'));
+
   const [reviews, setReviews] = useState<Review[]>([]);
-  const scrollRef = useRef<ScrollView>(null);
+  const [checkedIn, setCheckedIn] = useState(false);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+
+  const approvedReviews = reviews.filter(r => r.status === 'approved');
+  const displayRating = approvedReviews.length > 0
+    ? Number((approvedReviews.reduce((sum, r) => sum + r.rating, 0) / approvedReviews.length).toFixed(1))
+    : (service?.rating || 0);
+  const displayReviewCount = approvedReviews.length > 0 ? approvedReviews.length : (service?.reviewCount || 0);
+  const displayVisitCount = service?.visitCount || 2500;
 
   const relatedServices = useMemo(() => {
     if (!service) return [];
@@ -61,21 +79,26 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
       shuffled[j] = tmp;
     }
     return shuffled.slice(0, 3);
-  }, [services, service?.id, service?.categoryId]);
+  }, [services, service]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
+    setCheckedIn(false);
     if (id) {
-      tourismService.getReviewsForService(id).then(setReviews);
+      tourismService.getReviewsForService(id, currentUser?.id).then(setReviews);
     }
-  }, [id]);
+  }, [id, currentUser?.id]);
 
   if (!service) {
     return (
       <View style={styles.errorCenter}>
-        <Text style={styles.errorTitle}>Không tìm thấy dịch vụ</Text>
+        <Text style={styles.errorTitle}>
+          {language === 'vi' ? 'Không tìm thấy dịch vụ' : 'Service not found'}
+        </Text>
         <TouchableOpacity style={styles.backBtnError} onPress={goBack}>
-          <Text style={styles.backBtnErrorText}>Quay lại</Text>
+          <Text style={styles.backBtnErrorText}>
+            {language === 'vi' ? 'Quay lại' : 'Go back'}
+          </Text>
         </TouchableOpacity>
       </View>
     );
@@ -84,13 +107,17 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
   const handleCall = () => {
     if (service.phone) {
       Linking.openURL(`tel:${service.phone}`).catch(() => {
-        Alert.alert('Liên hệ', `Số điện thoại: ${service.phone}`);
+        Alert.alert(
+          language === 'vi' ? 'Liên hệ' : 'Contact',
+          `${language === 'vi' ? 'Số điện thoại' : 'Phone'}: ${service.phone}`
+        );
       });
     }
   };
 
   // Xác định link Trang chủ chính thức (Cổng du lịch Lâm Đồng visitlamdong.vn hoặc website riêng)
-  const officialWebsiteUrl = useMemo(() => {
+  // Tính trực tiếp (không dùng hook) vì nằm sau lệnh return sớm khi chưa có service
+  const officialWebsiteUrl = (() => {
     const raw = (service.website || '').trim();
     if (raw && !raw.includes('maps.google.com') && !raw.includes('google.com/maps')) {
       return raw;
@@ -111,7 +138,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
       SRV_46_HOTEL_COLLINE: 'https://hotelcolline.com',
     };
     return officialMap[service.id] || 'https://visitlamdong.vn';
-  }, [service.id, service.website]);
+  })();
 
   // Link mở Google Maps dẫn đường chuẩn xác theo tọa độ GPS
   const googleMapsGpsUrl = `https://www.google.com/maps/search/?api=1&query=${service.latitude},${service.longitude}`;
@@ -151,25 +178,78 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           {/* Category Pill & Distance */}
           <View style={styles.tagRow}>
             <Text style={styles.categoryPill}>
-              {service.categoryName || 'Dịch vụ Đà Lạt'}
+              {displayCategoryName}
             </Text>
             <Text style={styles.distanceBadge}>
-              📍 Cách Chợ Đà Lạt {service.distanceKm} km
+              📍 {language === 'vi' ? `Cách Chợ Đà Lạt ${service.distanceKm} km` : `${service.distanceKm} km from Dalat Market`}
             </Text>
           </View>
 
           {/* Title */}
           <Text style={styles.title}>{service.name}</Text>
 
-          {/* Rating & Reviews Jump */}
+          {/* Rating, Reviews & Visitor Count */}
+          <View style={[styles.ratingRow, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+            <TouchableOpacity
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+              onPress={() => navigateToReviews(service.id)}
+              activeOpacity={0.7}
+            >
+              <RatingStars rating={displayRating} size={18} showScore />
+              <Text style={styles.reviewCountLink}>
+                • {displayReviewCount} {t('customerReviews')} →
+              </Text>
+            </TouchableOpacity>
+
+            <View
+              style={{
+                backgroundColor: colors.primaryMuted,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                👥 {displayVisitCount.toLocaleString('vi-VN')} {language === 'vi' ? 'lượt khách' : 'visitors'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Interactive Check-in Action */}
           <TouchableOpacity
-            style={styles.ratingRow}
-            onPress={() => navigateToReviews(service.id)}
-            activeOpacity={0.7}
+            style={{
+              backgroundColor: checkedIn ? colors.successLight : colors.cardMuted,
+              borderColor: checkedIn ? colors.success : colors.border,
+              borderWidth: 1,
+              borderRadius: borderRadius.md,
+              paddingVertical: 8,
+              paddingHorizontal: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: spacing.md,
+            }}
+            onPress={async () => {
+              if (!checkedIn) {
+                await recordServiceVisit(service.id, 1);
+                setCheckedIn(true);
+              }
+            }}
+            activeOpacity={0.8}
           >
-            <RatingStars rating={service.rating} size={18} showScore />
-            <Text style={styles.reviewCountLink}>
-              • {service.reviewCount} {t('customerReviews')} →
+            <Text style={{ fontSize: 12, fontWeight: '700', color: checkedIn ? colors.success : colors.text }}>
+              {checkedIn
+                ? language === 'vi'
+                  ? '✓ Đã Check-in tại điểm đến này (+1 lượt khách thống kê)'
+                  : '✓ Checked in at this destination (+1 visitor recorded)'
+                : language === 'vi'
+                  ? '📍 Check-in xác nhận đã đến tham quan địa điểm này'
+                  : '📍 Check in to confirm your visit to this destination'}
+            </Text>
+            <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>
+              {checkedIn ? 'Đã ghi nhận' : '+ Check-in'}
             </Text>
           </TouchableOpacity>
 
@@ -191,7 +271,9 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
             <View style={styles.addressLeft}>
               <Text style={styles.addressTitle}>{t('addressLabel')}:</Text>
               <Text style={styles.addressText}>{service.address}</Text>
-              <Text style={styles.districtText}>Khu vực: {service.district}</Text>
+              <Text style={styles.districtText}>
+                {language === 'vi' ? 'Khu vực' : 'District'}: {service.district}
+              </Text>
             </View>
             <TouchableOpacity style={styles.callBtn} onPress={handleCall} activeOpacity={0.8}>
               <Text style={styles.callIcon}>📞</Text>
@@ -215,10 +297,10 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
             <Text style={styles.mapShortcutIcon}>🌐</Text>
             <View style={{ flex: 1 }}>
               <Text style={[styles.mapShortcutTitle, { color: '#1E3A8A', fontWeight: '700' }]}>
-                Trang chủ chính thức
+                {language === 'vi' ? 'Trang chủ chính thức' : 'Official Website'}
               </Text>
               <Text style={[styles.mapShortcutCoords, { color: '#2563EB' }]} numberOfLines={1}>
-                {officialWebsiteUrl.replace(/^https?:\/\//, '')} • Cổng thông tin & Website
+                {officialWebsiteUrl.replace(/^https?:\/\//, '')} • {language === 'vi' ? 'Cổng thông tin & Website' : 'Portal & Official Info'}
               </Text>
             </View>
             <Text style={[styles.mapShortcutArrow, { color: '#1E3A8A' }]}>↗</Text>
@@ -240,7 +322,7 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
             <Text style={styles.mapShortcutIcon}>📍</Text>
             <View style={{ flex: 1 }}>
               <Text style={[styles.mapShortcutTitle, { color: '#0F5132', fontWeight: '700' }]}>
-                Mở Google Maps (Dẫn đường GPS)
+                {language === 'vi' ? 'Mở Google Maps (Dẫn đường GPS)' : 'Open Google Maps (GPS Navigation)'}
               </Text>
               <Text style={[styles.mapShortcutCoords, { color: '#198754' }]} numberOfLines={1}>
                 GPS: {service.latitude}, {service.longitude} • {service.address}
@@ -252,14 +334,18 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           {/* Location Map Shortcut (Minh Anh) */}
           <TouchableOpacity
             style={styles.mapShortcut}
-            onPress={() => navigate('LOCATION_MAP')}
+            onPress={() => navigate('LOCATION_MAP', { serviceId: service.id })}
             activeOpacity={0.85}
           >
             <Text style={styles.mapShortcutIcon}>🗺️</Text>
             <View style={{ flex: 1 }}>
-              <Text style={styles.mapShortcutTitle}>Xem vị trí trên bản đồ Đà Lạt</Text>
+              <Text style={styles.mapShortcutTitle}>
+                {language === 'vi' ? 'Xem vị trí trên bản đồ Đà Lạt' : 'View on Dalat Map'}
+              </Text>
               <Text style={styles.mapShortcutCoords}>
-                Tọa độ: {service.latitude}, {service.longitude} (Cách Chợ Đà Lạt {service.distanceKm} km)
+                {language === 'vi'
+                  ? `Tọa độ: ${service.latitude}, ${service.longitude} (Cách Chợ Đà Lạt ${service.distanceKm} km)`
+                  : `Coords: ${service.latitude}, ${service.longitude} (${service.distanceKm} km from Dalat Market)`}
               </Text>
             </View>
             <Text style={styles.mapShortcutArrow}>➔</Text>
@@ -287,7 +373,22 @@ export const ServiceDetailScreen: React.FC<ServiceDetailScreenProps> = ({ servic
           </View>
 
           {reviews.length > 0 ? (
-            <View style={styles.reviewCardPreview}>
+            <View
+              style={[
+                styles.reviewCardPreview,
+                reviews[0].status === 'pending' && {
+                  backgroundColor: '#FFFBEB',
+                  borderColor: '#F59E0B',
+                },
+              ]}
+            >
+              {reviews[0].status === 'pending' && (
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309', marginBottom: 4 }}>
+                  {language === 'vi'
+                    ? '⏳ Đang chờ Admin duyệt (Chỉ mình bạn nhìn thấy)'
+                    : '⏳ Pending Admin Approval (Only visible to you)'}
+                </Text>
+              )}
               <View style={styles.reviewAuthorRow}>
                 {reviews[0].userAvatar && reviews[0].userId !== 'USR_ADMIN' ? (
                   <Image

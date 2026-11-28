@@ -33,6 +33,8 @@ export const STORAGE_KEYS = {
   NOTIFICATIONS: '@dalat_notifications_v3',
   LANGUAGE: '@dalat_language_v1',
   PASSWORDS: '@dalat_passwords_v1',
+  AUTH_TOKEN: '@dalat_auth_token_v1',
+  GUEST_KEY: '@dalat_guest_key_v1',
 };
 
 // Safe storage adapter (supports Web localStorage & React Native AsyncStorage)
@@ -73,6 +75,24 @@ class StorageAdapter {
 
 const storage = new StorageAdapter();
 
+// Mọi request tới máy chủ MySQL đều kèm token đăng nhập (nếu có)
+mysqlApiService.setTokenProvider(() => storage.getItem(STORAGE_KEYS.AUTH_TOKEN));
+
+// Mã khách riêng của thiết bị (32 ký tự hex), tạo một lần rồi giữ lại
+mysqlApiService.setGuestKeyProvider(async () => {
+  const saved = await storage.getItem(STORAGE_KEYS.GUEST_KEY);
+  if (saved && /^[a-f0-9]{32}$/.test(saved)) return saved;
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  const key = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+  await storage.setItem(STORAGE_KEYS.GUEST_KEY, key);
+  return key;
+});
+
 export const GUEST_USER: User = {
   id: 'USR_GUEST',
   username: '',
@@ -96,7 +116,7 @@ class DalatStorageService {
 
       // 2. Services (50 địa danh tiêu biểu từ cẩm nang)
       const srvJson = await storage.getItem(STORAGE_KEYS.SERVICES);
-      if (!srvJson || JSON.parse(srvJson).length < 50) {
+      if (!srvJson || JSON.parse(srvJson).length === 0) {
         await storage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(INITIAL_SERVICES));
       }
 
@@ -111,7 +131,7 @@ class DalatStorageService {
       if (currentJson) {
         try {
           const parsedCurrent = JSON.parse(currentJson);
-          if (parsedCurrent && parsedCurrent.role === 'guest') {
+          if (parsedCurrent && parsedCurrent.role === 'guest' && !parsedCurrent.fullName) {
             await storage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(GUEST_USER));
           } else if (parsedCurrent && parsedCurrent.role === 'admin' && parsedCurrent.avatar) {
             parsedCurrent.avatar = '';
@@ -126,25 +146,7 @@ class DalatStorageService {
         await storage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(INITIAL_REVIEWS));
       }
 
-      // 6. Favorites
-      const favJson = await storage.getItem(STORAGE_KEYS.FAVORITES);
-      if (!favJson) {
-        await storage.setItem(
-          STORAGE_KEYS.FAVORITES,
-          JSON.stringify(['SRV_16_TUI_MO_TO', 'SRV_07_HO_TUYEN_LAM', 'SRV_28_LAU_GA_TAO_NGO'])
-        );
-      }
-
-      // 7. Search History
-      const histJson = await storage.getItem(STORAGE_KEYS.SEARCH_HISTORY);
-      if (!histJson) {
-        const defaultHist: SearchHistoryItem[] = [
-          { id: '1', query: 'Cà phê hoàng hôn', timestamp: new Date().toISOString() },
-          { id: '2', query: 'Lẩu gà lá é', timestamp: new Date().toISOString() },
-          { id: '3', query: 'Săn mây Cầu Đất', timestamp: new Date().toISOString() },
-        ];
-        await storage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(defaultHist));
-      }
+      // 6-7. Favorites & Search History: lưu riêng theo người dùng (xem getFavorites / getSearchHistory)
 
       // 8. Notifications
       const notifJson = await storage.getItem(STORAGE_KEYS.NOTIFICATIONS);
@@ -158,18 +160,29 @@ class DalatStorageService {
 
   // SERVICES CRUD (MySQL Database + AsyncStorage Cache)
   async getServices(): Promise<TourismService[]> {
+    const enrichVisitCounts = (list: TourismService[]): TourismService[] =>
+      list.map((s, idx) => {
+        if (typeof s.visitCount === 'number' && s.visitCount > 0) return s;
+        const initMatch = INITIAL_SERVICES.find(init => init.id === s.id) || INITIAL_SERVICES[idx];
+        return {
+          ...s,
+          visitCount: initMatch?.visitCount || 2500,
+        };
+      });
+
     const mysqlServices = await mysqlApiService.getServices();
     if (mysqlServices && mysqlServices.length >= 1) {
-      await storage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(mysqlServices));
-      return mysqlServices;
+      const enriched = enrichVisitCounts(mysqlServices);
+      await storage.setItem(STORAGE_KEYS.SERVICES, JSON.stringify(enriched));
+      return enriched;
     }
 
     const json = await storage.getItem(STORAGE_KEYS.SERVICES);
     if (!json) return INITIAL_SERVICES;
     try {
       const parsed = JSON.parse(json);
-      if (Array.isArray(parsed) && parsed.length >= 50) {
-        return parsed;
+      if (Array.isArray(parsed) && parsed.length >= 1) {
+        return enrichVisitCounts(parsed);
       }
     } catch {}
     return INITIAL_SERVICES;
@@ -218,27 +231,52 @@ class DalatStorageService {
     await mysqlApiService.saveUsers(users);
   }
 
-  // PASSWORDS (MySQL Database `user_passwords` table + AsyncStorage Cache)
-  async getPasswords(): Promise<Record<string, string>> {
+  // PASSWORDS: khi có MySQL thì máy chủ tự kiểm tra mật khẩu (không gửi mật khẩu về client).
+  // Chỉ khi không kết nối được máy chủ mới dùng bản lưu cục bộ (AsyncStorage) làm dự phòng.
+  private async getLocalPasswords(): Promise<Record<string, string>> {
     const defaults: Record<string, string> = {};
     INITIAL_USERS.forEach(u => {
       defaults[u.username.toLowerCase()] = u.username === 'admin' ? 'admin123' : '123456';
     });
-
-    const mysqlPasswords = await mysqlApiService.getPasswords();
-    if (mysqlPasswords && Object.keys(mysqlPasswords).length > 0) {
-      const merged = { ...defaults, ...mysqlPasswords };
-      await storage.setItem(STORAGE_KEYS.PASSWORDS, JSON.stringify(merged));
-      return merged;
-    }
-
     const json = await storage.getItem(STORAGE_KEYS.PASSWORDS);
     return { ...defaults, ...(json ? JSON.parse(json) : {}) };
   }
 
-  async savePasswords(passwords: Record<string, string>): Promise<void> {
+  async verifyPassword(username: string, passwordPlain: string): Promise<boolean> {
+    const serverResult = await mysqlApiService.verifyPassword(username, passwordPlain);
+    if (serverResult !== null) {
+      if (serverResult.valid && serverResult.token) {
+        await storage.setItem(STORAGE_KEYS.AUTH_TOKEN, serverResult.token);
+      }
+      return serverResult.valid;
+    }
+
+    const passwords = await this.getLocalPasswords();
+    return passwords[username.toLowerCase()] === passwordPlain;
+  }
+
+  /** Đặt mật khẩu lần đầu (đăng ký). Chỉ lưu cục bộ khi không kết nối được máy chủ. */
+  async setPassword(username: string, passwordPlain: string): Promise<boolean> {
+    const savedOnServer = await mysqlApiService.setPassword(username, passwordPlain);
+    if (savedOnServer !== null) return savedOnServer;
+
+    await this.setLocalPassword(username, passwordPlain);
+    return true;
+  }
+
+  async setLocalPassword(username: string, passwordPlain: string): Promise<void> {
+    const passwords = await this.getLocalPasswords();
+    passwords[username.toLowerCase()] = passwordPlain;
     await storage.setItem(STORAGE_KEYS.PASSWORDS, JSON.stringify(passwords));
-    await mysqlApiService.savePasswords(passwords);
+  }
+
+  // AUTH TOKEN (phiên đăng nhập do máy chủ cấp)
+  async getAuthToken(): Promise<string | null> {
+    return await storage.getItem(STORAGE_KEYS.AUTH_TOKEN);
+  }
+
+  async clearAuthToken(): Promise<void> {
+    await storage.removeItem(STORAGE_KEYS.AUTH_TOKEN);
   }
 
   // CURRENT USER
@@ -248,6 +286,13 @@ class DalatStorageService {
   }
 
   async saveCurrentUser(user: User | null): Promise<void> {
+    // Đăng xuất (về khách / xóa người dùng): hủy luôn phiên trên máy chủ
+    if (!user || user.role === 'guest') {
+      if (await this.getAuthToken()) {
+        await mysqlApiService.logout();
+        await this.clearAuthToken();
+      }
+    }
     if (user) {
       await storage.setItem(STORAGE_KEYS.CURRENT_USER, JSON.stringify(user));
     } else {
@@ -257,6 +302,7 @@ class DalatStorageService {
 
   // REVIEWS CRUD (MySQL Database + AsyncStorage Cache)
   async getReviews(): Promise<Review[]> {
+    // Không so sánh với số lượng dữ liệu mẫu: Admin xóa bớt đánh giá là hợp lệ, không được reset về dữ liệu mẫu
     const mysqlReviews = await mysqlApiService.getReviews();
     if (mysqlReviews && Array.isArray(mysqlReviews)) {
       await storage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(mysqlReviews));
@@ -264,7 +310,18 @@ class DalatStorageService {
     }
 
     const json = await storage.getItem(STORAGE_KEYS.REVIEWS);
-    return json ? JSON.parse(json) : INITIAL_REVIEWS;
+    if (!json) {
+      await storage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(INITIAL_REVIEWS));
+      return INITIAL_REVIEWS;
+    }
+    try {
+      const parsed = JSON.parse(json);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {}
+    await storage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(INITIAL_REVIEWS));
+    return INITIAL_REVIEWS;
   }
 
   async saveReviews(reviews: Review[]): Promise<void> {
@@ -272,38 +329,50 @@ class DalatStorageService {
     await mysqlApiService.saveReviews(reviews);
   }
 
-  // FAVORITES (MySQL Database + AsyncStorage Cache)
+  // Yêu thích & lịch sử tìm kiếm được lưu riêng theo từng người dùng đang đăng nhập
+  private async getCurrentUserId(): Promise<string> {
+    const user = await this.getCurrentUser();
+    return user?.id || GUEST_USER.id;
+  }
+
+  // FAVORITES (MySQL Database + AsyncStorage Cache, theo từng người dùng)
   async getFavorites(): Promise<string[]> {
-    const mysqlFavorites = await mysqlApiService.getFavorites();
+    const userId = await this.getCurrentUserId();
+    const cacheKey = `${STORAGE_KEYS.FAVORITES}_${userId}`;
+    const mysqlFavorites = await mysqlApiService.getFavorites(userId);
     if (mysqlFavorites && Array.isArray(mysqlFavorites)) {
-      await storage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(mysqlFavorites));
+      await storage.setItem(cacheKey, JSON.stringify(mysqlFavorites));
       return mysqlFavorites;
     }
 
-    const json = await storage.getItem(STORAGE_KEYS.FAVORITES);
+    const json = await storage.getItem(cacheKey);
     return json ? JSON.parse(json) : [];
   }
 
   async saveFavorites(serviceIds: string[]): Promise<void> {
-    await storage.setItem(STORAGE_KEYS.FAVORITES, JSON.stringify(serviceIds));
-    await mysqlApiService.saveFavorites(serviceIds);
+    const userId = await this.getCurrentUserId();
+    await storage.setItem(`${STORAGE_KEYS.FAVORITES}_${userId}`, JSON.stringify(serviceIds));
+    await mysqlApiService.saveFavorites(userId, serviceIds);
   }
 
-  // SEARCH HISTORY (MySQL Database + AsyncStorage Cache)
+  // SEARCH HISTORY (MySQL Database + AsyncStorage Cache, theo từng người dùng)
   async getSearchHistory(): Promise<SearchHistoryItem[]> {
-    const mysqlHistory = await mysqlApiService.getSearchHistory();
+    const userId = await this.getCurrentUserId();
+    const cacheKey = `${STORAGE_KEYS.SEARCH_HISTORY}_${userId}`;
+    const mysqlHistory = await mysqlApiService.getSearchHistory(userId);
     if (mysqlHistory && Array.isArray(mysqlHistory)) {
-      await storage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(mysqlHistory));
+      await storage.setItem(cacheKey, JSON.stringify(mysqlHistory));
       return mysqlHistory;
     }
 
-    const json = await storage.getItem(STORAGE_KEYS.SEARCH_HISTORY);
+    const json = await storage.getItem(cacheKey);
     return json ? JSON.parse(json) : [];
   }
 
   async saveSearchHistory(history: SearchHistoryItem[]): Promise<void> {
-    await storage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(history));
-    await mysqlApiService.saveSearchHistory(history);
+    const userId = await this.getCurrentUserId();
+    await storage.setItem(`${STORAGE_KEYS.SEARCH_HISTORY}_${userId}`, JSON.stringify(history));
+    await mysqlApiService.saveSearchHistory(userId, history);
   }
 
   // NOTIFICATIONS (MySQL Database + AsyncStorage Cache)

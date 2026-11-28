@@ -18,7 +18,7 @@ Tài liệu này lưu trữ toàn bộ danh sách tài khoản, mật khẩu, ph
 > 💡 **Tài khoản Quản trị viên (Admin):** Là tài khoản cố định của hệ thống (`admin` / `admin123`), không hỗ trợ đăng ký công khai.
 > 💡 **Đăng ký tài khoản mới:** Người dùng đăng ký tài khoản thành viên thông thường qua màn hình Đăng ký (như các ứng dụng tiêu chuẩn khác).
 > 💡 **Khách (Guest):** Không có tài khoản, mật khẩu, số điện thoại, email hay ảnh đại diện cá nhân (sử dụng avatar mặc định `👤`). Người dùng chỉ cần nhấn nút **"Tiếp tục với tư cách Khách"** trên màn hình Đăng nhập để vào khám phá.
-> 💡 **Mã OTP Demo Khôi phục Mật khẩu:** `123456`
+> 💡 **Mã OTP Khôi phục Mật khẩu:** mã 6 số ngẫu nhiên, có hiệu lực 5 phút (tối đa 5 lần nhập sai). Bản demo không gửi email/SMS thật — mã được in ra terminal đang chạy máy chủ (`npm run web`), dòng bắt đầu bằng `[OTP]`.
 
 ---
 

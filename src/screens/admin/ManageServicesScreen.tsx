@@ -20,6 +20,7 @@ import { borderRadius, shadows, spacing } from '../../theme/spacing';
 import { useLanguage } from '../../context/LanguageContext';
 import { useTourism } from '../../context/TourismContext';
 import { TourismService } from '../../types';
+import { normalizeText } from '../../services/chatbotService';
 
 export const ManageServicesScreen: React.FC = () => {
   const { t } = useLanguage();
@@ -163,11 +164,12 @@ export const ManageServicesScreen: React.FC = () => {
     );
   };
 
+  const searchNorm = normalizeText(search);
   const filtered = services.filter(
     s =>
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.address.toLowerCase().includes(search.toLowerCase()) ||
-      s.district.toLowerCase().includes(search.toLowerCase())
+      normalizeText(s.name).includes(searchNorm) ||
+      normalizeText(s.address).includes(searchNorm) ||
+      normalizeText(s.district).includes(searchNorm)
   );
 
   return (

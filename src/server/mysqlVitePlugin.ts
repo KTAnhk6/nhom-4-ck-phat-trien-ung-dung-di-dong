@@ -6,6 +6,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { createHash, randomBytes, randomInt } from 'crypto';
 import { createRequire } from 'module';
 import {
   INITIAL_CATEGORIES,
@@ -82,6 +83,7 @@ class MysqlRelationalEngine {
         'reviews',
         'search_history',
         'notifications',
+        'notification_reads',
         'user_passwords',
         'services',
         'categories',
@@ -115,6 +117,7 @@ class MysqlRelationalEngine {
         price_display VARCHAR(255),
         rating DOUBLE DEFAULT 5.0,
         review_count INT DEFAULT 0,
+        visit_count INT DEFAULT 0,
         opening_hours VARCHAR(255),
         phone VARCHAR(100),
         website VARCHAR(500),
@@ -161,14 +164,18 @@ class MysqlRelationalEngine {
       );
 
       CREATE TABLE IF NOT EXISTS favorites (
-        service_id VARCHAR(100) PRIMARY KEY,
-        created_at VARCHAR(64)
+        user_id VARCHAR(64) NOT NULL,
+        service_id VARCHAR(100) NOT NULL,
+        created_at VARCHAR(64),
+        PRIMARY KEY (user_id, service_id)
       );
 
       CREATE TABLE IF NOT EXISTS search_history (
-        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        id VARCHAR(64) NOT NULL,
         query_text VARCHAR(255) NOT NULL,
-        timestamp VARCHAR(64)
+        timestamp VARCHAR(64),
+        PRIMARY KEY (user_id, id)
       );
 
       CREATE TABLE IF NOT EXISTS notifications (
@@ -182,7 +189,26 @@ class MysqlRelationalEngine {
         is_read INT DEFAULT 0,
         link_service_id VARCHAR(100)
       );
+
+      CREATE TABLE IF NOT EXISTS notification_reads (
+        user_id VARCHAR(64) NOT NULL,
+        notification_id VARCHAR(64) NOT NULL,
+        PRIMARY KEY (user_id, notification_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS auth_sessions (
+        token VARCHAR(128) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        created_at VARCHAR(64)
+      );
     `);
+
+    // Ensure visit_count column exists in existing databases
+    try {
+      this.db.exec('ALTER TABLE services ADD COLUMN visit_count INT DEFAULT 0;');
+    } catch {
+      // Column already exists
+    }
 
     // Seed Categories if empty
     const catCount = (this.db.prepare('SELECT COUNT(*) as c FROM categories').get() as any).c;
@@ -204,10 +230,10 @@ class MysqlRelationalEngine {
       const stmt = this.db.prepare(`
         INSERT INTO services (
           id, name, category_id, category_name, address, district, distance_km,
-          price_min, price_max, price_display, rating, review_count, opening_hours,
+          price_min, price_max, price_display, rating, review_count, visit_count, opening_hours,
           phone, website, images_json, tags_json, description, latitude, longitude,
           is_featured, is_popular, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const s of INITIAL_SERVICES) {
         stmt.run(
@@ -223,6 +249,7 @@ class MysqlRelationalEngine {
           s.priceDisplay,
           s.rating,
           s.reviewCount,
+          s.visitCount || 2500,
           s.openingHours,
           s.phone,
           s.website || '',
@@ -270,7 +297,7 @@ class MysqlRelationalEngine {
       this.db.exec("UPDATE reviews SET user_avatar = '' WHERE user_id = 'USR_ADMIN';");
     }
 
-    // Seed Reviews if empty
+    // Seed Reviews only if empty (Admin deleting reviews must not trigger a re-seed)
     const revCount = (this.db.prepare('SELECT COUNT(*) as c FROM reviews').get() as any).c;
     if (revCount === 0) {
       const stmt = this.db.prepare(`
@@ -297,17 +324,55 @@ class MysqlRelationalEngine {
       this.logQuery(`INSERT INTO reviews (${INITIAL_REVIEWS.length} reviews)`);
     }
 
-    // Seed Favorites if empty
+    // Ensure services visit_count, rating & review_count are initialized
+    const syncVisitStmt = this.db.prepare(
+      'UPDATE services SET visit_count = ? WHERE id = ? AND (visit_count IS NULL OR visit_count = 0)'
+    );
+    const syncSrvStmt = this.db.prepare(
+      'UPDATE services SET rating = ?, review_count = ? WHERE id = ? AND (review_count IS NULL OR review_count = 0)'
+    );
+    for (const s of INITIAL_SERVICES) {
+      syncVisitStmt.run(s.visitCount || 2500, s.id);
+      syncSrvStmt.run(s.rating, s.reviewCount, s.id);
+    }
+
+    // Migrate legacy global favorites / search_history (no user_id column) to per-user tables:
+    // the old shared rows are copied to every existing user so nobody loses their list.
+    this.migrateToPerUserTable(
+      'favorites',
+      `CREATE TABLE favorites (
+        user_id VARCHAR(64) NOT NULL,
+        service_id VARCHAR(100) NOT NULL,
+        created_at VARCHAR(64),
+        PRIMARY KEY (user_id, service_id)
+      );`,
+      'INSERT OR IGNORE INTO favorites (user_id, service_id, created_at) SELECT u.id, l.service_id, l.created_at FROM favorites_legacy l CROSS JOIN users u;'
+    );
+    this.migrateToPerUserTable(
+      'search_history',
+      `CREATE TABLE search_history (
+        user_id VARCHAR(64) NOT NULL,
+        id VARCHAR(64) NOT NULL,
+        query_text VARCHAR(255) NOT NULL,
+        timestamp VARCHAR(64),
+        PRIMARY KEY (user_id, id)
+      );`,
+      'INSERT OR IGNORE INTO search_history (user_id, id, query_text, timestamp) SELECT u.id, l.id, l.query_text, l.timestamp FROM search_history_legacy l CROSS JOIN users u;'
+    );
+
+    // Seed Favorites if empty (default list for each demo account)
     const favCount = (this.db.prepare('SELECT COUNT(*) as c FROM favorites').get() as any).c;
     if (favCount === 0) {
       const defaultFavs = ['SRV_16_TUI_MO_TO', 'SRV_07_HO_TUYEN_LAM', 'SRV_28_LAU_GA_TAO_NGO'];
-      const stmt = this.db.prepare('INSERT INTO favorites (service_id, created_at) VALUES (?, ?)');
-      for (const id of defaultFavs) {
-        stmt.run(id, new Date().toISOString());
+      const stmt = this.db.prepare('INSERT INTO favorites (user_id, service_id, created_at) VALUES (?, ?, ?)');
+      for (const u of INITIAL_USERS) {
+        for (const id of defaultFavs) {
+          stmt.run(u.id, id, new Date().toISOString());
+        }
       }
     }
 
-    // Seed Search History if empty
+    // Seed Search History if empty (default list for each demo account)
     const histCount = (this.db.prepare('SELECT COUNT(*) as c FROM search_history').get() as any).c;
     if (histCount === 0) {
       const defaultHist = [
@@ -315,9 +380,13 @@ class MysqlRelationalEngine {
         { id: '2', query: 'Lẩu gà lá é', timestamp: new Date().toISOString() },
         { id: '3', query: 'Săn mây Cầu Đất', timestamp: new Date().toISOString() },
       ];
-      const stmt = this.db.prepare('INSERT INTO search_history (id, query_text, timestamp) VALUES (?, ?, ?)');
-      for (const h of defaultHist) {
-        stmt.run(h.id, h.query, h.timestamp);
+      const stmt = this.db.prepare(
+        'INSERT INTO search_history (user_id, id, query_text, timestamp) VALUES (?, ?, ?, ?)'
+      );
+      for (const u of INITIAL_USERS) {
+        for (const h of defaultHist) {
+          stmt.run(u.id, h.id, h.query, h.timestamp);
+        }
       }
     }
 
@@ -347,6 +416,16 @@ class MysqlRelationalEngine {
     this.exportMysqlDumpFile();
   }
 
+  private migrateToPerUserTable(table: string, createSql: string, copySql: string) {
+    const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as any[];
+    if (columns.some(c => c.name === 'user_id')) return;
+    this.db.exec(`ALTER TABLE ${table} RENAME TO ${table}_legacy;`);
+    this.db.exec(createSql);
+    this.db.exec(copySql);
+    this.db.exec(`DROP TABLE ${table}_legacy;`);
+    this.logQuery(`ALTER TABLE ${table} ADD user_id (migrated to per-user rows)`);
+  }
+
   public getStatus() {
     const counts = {
       categories: (this.db.prepare('SELECT COUNT(*) as c FROM categories').get() as any).c,
@@ -358,10 +437,17 @@ class MysqlRelationalEngine {
       searchHistory: (this.db.prepare('SELECT COUNT(*) as c FROM search_history').get() as any).c,
       notifications: (this.db.prepare('SELECT COUNT(*) as c FROM notifications').get() as any).c,
     };
+    // Không trả mật khẩu kết nối DB về client
+    const publicConfig = {
+      host: DEFAULT_MYSQL_CONFIG.host,
+      port: DEFAULT_MYSQL_CONFIG.port,
+      user: DEFAULT_MYSQL_CONFIG.user,
+      database: DEFAULT_MYSQL_CONFIG.database,
+    };
     return {
       connected: true,
       engine: 'MySQL Relational Engine (dalat_wander_db)',
-      config: DEFAULT_MYSQL_CONFIG,
+      config: publicConfig,
       sqlDumpFile: 'database/dalat_wander_mysql.sql',
       dbFile: 'database/dalat_wander_mysql.db',
       tableCounts: counts,
@@ -386,6 +472,7 @@ class MysqlRelationalEngine {
       priceDisplay: r.price_display,
       rating: Number(r.rating),
       reviewCount: Number(r.review_count),
+      visitCount: Number(r.visit_count || 2500),
       openingHours: r.opening_hours,
       phone: r.phone,
       website: r.website,
@@ -406,10 +493,10 @@ class MysqlRelationalEngine {
     const stmt = this.db.prepare(`
       INSERT INTO services (
         id, name, category_id, category_name, address, district, distance_km,
-        price_min, price_max, price_display, rating, review_count, opening_hours,
+        price_min, price_max, price_display, rating, review_count, visit_count, opening_hours,
         phone, website, images_json, tags_json, description, latitude, longitude,
         is_featured, is_popular, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     for (const s of services) {
       stmt.run(
@@ -425,6 +512,7 @@ class MysqlRelationalEngine {
         s.priceDisplay || '',
         s.rating ?? 5,
         s.reviewCount ?? 0,
+        s.visitCount ?? 2500,
         s.openingHours || '',
         s.phone || '',
         s.website || '',
@@ -439,6 +527,17 @@ class MysqlRelationalEngine {
       );
     }
     this.exportMysqlDumpFile();
+  }
+
+  /** Tăng lượt khách của 1 địa điểm. Trả về số lượt mới, hoặc null nếu không có địa điểm. */
+  public incrementVisitCount(serviceId: string, incrementBy: number): number | null {
+    const row = this.db.prepare('SELECT visit_count FROM services WHERE id = ?').get(serviceId) as any;
+    if (!row) return null;
+    const next = Math.max(0, Number(row.visit_count || 2500) + incrementBy);
+    this.logQuery('UPDATE services SET visit_count = ? WHERE id = ?');
+    this.db.prepare('UPDATE services SET visit_count = ? WHERE id = ?').run(next, serviceId);
+    this.exportMysqlDumpFile();
+    return next;
   }
 
   // CATEGORIES
@@ -503,6 +602,8 @@ class MysqlRelationalEngine {
         u.createdAt || new Date().toISOString()
       );
     }
+    // Tài khoản đã bị xóa thì xóa luôn mật khẩu, để tên đăng nhập đó có thể đăng ký lại
+    this.db.exec('DELETE FROM user_passwords WHERE username NOT IN (SELECT LOWER(username) FROM users);');
     this.exportMysqlDumpFile();
   }
 
@@ -517,19 +618,75 @@ class MysqlRelationalEngine {
     return map;
   }
 
-  public savePasswords(passwords: Record<string, string>) {
-    const entries = Object.entries(passwords);
-    this.logQuery(`INSERT INTO user_passwords (${entries.length} credentials) ON DUPLICATE KEY UPDATE`);
-    const stmt = this.db.prepare(
-      'INSERT OR REPLACE INTO user_passwords (username, password_plain, updated_at) VALUES (?, ?, ?)'
-    );
-    const now = new Date().toISOString();
-    for (const [username, pass] of entries) {
-      if (username) {
-        stmt.run(username.toLowerCase(), String(pass), now);
-      }
-    }
+  public verifyPassword(username: string, password: string): boolean {
+    this.logQuery('SELECT password_plain FROM user_passwords WHERE username = ?');
+    const row = this.db
+      .prepare('SELECT password_plain FROM user_passwords WHERE username = ?')
+      .get(String(username).toLowerCase()) as any;
+    return Boolean(row) && row.password_plain === String(password);
+  }
+
+  /** Sets one account's password. Returns false if the account does not exist. */
+  public setPassword(username: string, password: string): boolean {
+    const uname = String(username).toLowerCase();
+    const user = this.db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(uname);
+    if (!user) return false;
+    this.logQuery('INSERT INTO user_passwords (username, password_plain) ON DUPLICATE KEY UPDATE');
+    this.db
+      .prepare('INSERT OR REPLACE INTO user_passwords (username, password_plain, updated_at) VALUES (?, ?, ?)')
+      .run(uname, String(password), new Date().toISOString());
     this.exportMysqlDumpFile();
+    return true;
+  }
+
+  public hasPassword(username: string): boolean {
+    return Boolean(
+      this.db.prepare('SELECT 1 FROM user_passwords WHERE username = ?').get(String(username).toLowerCase())
+    );
+  }
+
+  public findUserByUsername(username: string) {
+    return this.getUsers().find(u => String(u.username).toLowerCase() === String(username).toLowerCase()) || null;
+  }
+
+  /** Tìm tài khoản theo email trùng hoàn toàn, hoặc SĐT trùng toàn bộ chữ số. */
+  public findUserByEmailOrPhone(emailOrPhone: string) {
+    const clean = String(emailOrPhone || '').trim().toLowerCase();
+    const cleanDigits = clean.replace(/\D/g, '');
+    const isPhoneInput = cleanDigits.length > 0 && /^[\d\s.+()-]+$/.test(clean);
+    return (
+      this.getUsers().find(
+        u =>
+          (u.email && String(u.email).toLowerCase() === clean) ||
+          (isPhoneInput && String(u.phone || '').replace(/\D/g, '') === cleanDigits)
+      ) || null
+    );
+  }
+
+  // AUTH SESSIONS: token ngẫu nhiên do máy chủ cấp khi đăng nhập đúng mật khẩu
+  public createSession(userId: string): string {
+    const token = randomBytes(32).toString('hex');
+    this.db
+      .prepare('INSERT INTO auth_sessions (token, user_id, created_at) VALUES (?, ?, ?)')
+      .run(token, userId, new Date().toISOString());
+    return token;
+  }
+
+  /** Trả về tài khoản (còn hoạt động) gắn với token, hoặc null. */
+  public getSessionUser(token: string) {
+    if (!token) return null;
+    const row = this.db.prepare('SELECT user_id FROM auth_sessions WHERE token = ?').get(token) as any;
+    if (!row) return null;
+    const user = this.getUsers().find(u => u.id === row.user_id);
+    return user && user.status === 'active' ? user : null;
+  }
+
+  public deleteSession(token: string) {
+    this.db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
+  }
+
+  public deleteSessionsForUser(userId: string) {
+    this.db.prepare('DELETE FROM auth_sessions WHERE user_id = ?').run(userId);
   }
 
   // REVIEWS
@@ -578,28 +735,30 @@ class MysqlRelationalEngine {
     this.exportMysqlDumpFile();
   }
 
-  // FAVORITES
-  public getFavorites(): string[] {
-    this.logQuery('SELECT service_id FROM favorites');
-    const rows = this.db.prepare('SELECT service_id FROM favorites').all() as any[];
+  // FAVORITES (per user)
+  public getFavorites(userId: string): string[] {
+    this.logQuery('SELECT service_id FROM favorites WHERE user_id = ?');
+    const rows = this.db.prepare('SELECT service_id FROM favorites WHERE user_id = ?').all(userId) as any[];
     return rows.map(r => r.service_id);
   }
 
-  public saveFavorites(serviceIds: string[]) {
-    this.logQuery(`REPLACE INTO favorites (${serviceIds.length} items)`);
-    this.db.exec('DELETE FROM favorites;');
-    const stmt = this.db.prepare('INSERT INTO favorites (service_id, created_at) VALUES (?, ?)');
+  public saveFavorites(userId: string, serviceIds: string[]) {
+    this.logQuery(`REPLACE INTO favorites (${serviceIds.length} items) WHERE user_id = ?`);
+    this.db.prepare('DELETE FROM favorites WHERE user_id = ?').run(userId);
+    const stmt = this.db.prepare('INSERT OR IGNORE INTO favorites (user_id, service_id, created_at) VALUES (?, ?, ?)');
     const now = new Date().toISOString();
     for (const id of serviceIds) {
-      stmt.run(id, now);
+      stmt.run(userId, id, now);
     }
     this.exportMysqlDumpFile();
   }
 
-  // SEARCH HISTORY
-  public getSearchHistory() {
-    this.logQuery('SELECT * FROM search_history ORDER BY timestamp DESC LIMIT 10');
-    const rows = this.db.prepare('SELECT * FROM search_history').all() as any[];
+  // SEARCH HISTORY (per user)
+  public getSearchHistory(userId: string) {
+    this.logQuery('SELECT * FROM search_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 10');
+    const rows = this.db
+      .prepare('SELECT * FROM search_history WHERE user_id = ? ORDER BY timestamp DESC LIMIT 10')
+      .all(userId) as any[];
     return rows.map(r => ({
       id: r.id,
       query: r.query_text,
@@ -607,20 +766,28 @@ class MysqlRelationalEngine {
     }));
   }
 
-  public saveSearchHistory(history: any[]) {
-    this.logQuery(`REPLACE INTO search_history (${history.length} queries)`);
-    this.db.exec('DELETE FROM search_history;');
-    const stmt = this.db.prepare('INSERT INTO search_history (id, query_text, timestamp) VALUES (?, ?, ?)');
+  public saveSearchHistory(userId: string, history: any[]) {
+    this.logQuery(`REPLACE INTO search_history (${history.length} queries) WHERE user_id = ?`);
+    this.db.prepare('DELETE FROM search_history WHERE user_id = ?').run(userId);
+    const stmt = this.db.prepare(
+      'INSERT OR IGNORE INTO search_history (user_id, id, query_text, timestamp) VALUES (?, ?, ?, ?)'
+    );
     for (const h of history) {
-      stmt.run(h.id, h.query, h.timestamp);
+      stmt.run(userId, h.id, h.query, h.timestamp);
     }
     this.exportMysqlDumpFile();
   }
 
-  // NOTIFICATIONS
-  public getNotifications() {
+  // NOTIFICATIONS (trạng thái đã đọc lưu riêng theo từng người đọc trong notification_reads)
+  public getNotifications(readerId?: string) {
     this.logQuery('SELECT * FROM notifications ORDER BY timestamp DESC');
     const rows = this.db.prepare('SELECT * FROM notifications').all() as any[];
+    const readIds = readerId
+      ? new Set(
+          (this.db.prepare('SELECT notification_id FROM notification_reads WHERE user_id = ?').all(readerId) as any[])
+            .map(r => r.notification_id)
+        )
+      : null;
     return rows.map(r => ({
       id: r.id,
       title: r.title,
@@ -629,9 +796,19 @@ class MysqlRelationalEngine {
       messageVi: r.message_vi,
       type: r.type,
       timestamp: r.timestamp,
-      isRead: Boolean(r.is_read),
+      isRead: readIds ? readIds.has(r.id) : Boolean(r.is_read),
       linkServiceId: r.link_service_id || undefined,
     }));
+  }
+
+  public markNotificationsRead(readerId: string, notificationIds: string[]) {
+    this.logQuery(`INSERT OR IGNORE INTO notification_reads (${notificationIds.length} items) WHERE user_id = ?`);
+    const stmt = this.db.prepare(
+      'INSERT OR IGNORE INTO notification_reads (user_id, notification_id) SELECT ?, id FROM notifications WHERE id = ?'
+    );
+    for (const id of notificationIds) {
+      stmt.run(readerId, id);
+    }
   }
 
   public saveNotifications(notifs: any[]) {
@@ -655,6 +832,7 @@ class MysqlRelationalEngine {
         n.linkServiceId || ''
       );
     }
+    this.db.exec('DELETE FROM notification_reads WHERE notification_id NOT IN (SELECT id FROM notifications);');
     this.exportMysqlDumpFile();
   }
 
@@ -665,7 +843,9 @@ class MysqlRelationalEngine {
       const users = this.getUsers();
       const passwords = this.getPasswords();
       const reviews = this.getReviews();
-      const favorites = this.getFavorites();
+      const favorites = this.db
+        .prepare('SELECT user_id, service_id, created_at FROM favorites ORDER BY user_id')
+        .all() as any[];
       const notifications = this.getNotifications();
       const services = this.getServices();
 
@@ -758,6 +938,7 @@ class MysqlRelationalEngine {
         '  `price_display` VARCHAR(255),',
         '  `rating` DOUBLE DEFAULT 5.0,',
         '  `review_count` INT DEFAULT 0,',
+        '  `visit_count` INT DEFAULT 0,',
         '  `opening_hours` VARCHAR(255),',
         '  `phone` VARCHAR(100),',
         '  `website` VARCHAR(500),',
@@ -775,7 +956,7 @@ class MysqlRelationalEngine {
 
       for (const s of services) {
         lines.push(
-          `INSERT INTO \`services\` VALUES (${escapeSql(s.id)}, ${escapeSql(s.name)}, ${escapeSql(s.categoryId)}, ${escapeSql(s.categoryName)}, ${escapeSql(s.address)}, ${escapeSql(s.district)}, ${escapeSql(s.distanceKm)}, ${escapeSql(s.priceMin)}, ${escapeSql(s.priceMax)}, ${escapeSql(s.priceDisplay)}, ${escapeSql(s.rating)}, ${escapeSql(s.reviewCount)}, ${escapeSql(s.openingHours)}, ${escapeSql(s.phone)}, ${escapeSql(s.website || '')}, ${escapeSql(JSON.stringify(s.images || []))}, ${escapeSql(JSON.stringify(s.tags || []))}, ${escapeSql(s.description)}, ${escapeSql(s.latitude)}, ${escapeSql(s.longitude)}, ${s.isFeatured ? 1 : 0}, ${s.isPopular ? 1 : 0}, ${escapeSql(s.createdAt)});`
+          `INSERT INTO \`services\` VALUES (${escapeSql(s.id)}, ${escapeSql(s.name)}, ${escapeSql(s.categoryId)}, ${escapeSql(s.categoryName)}, ${escapeSql(s.address)}, ${escapeSql(s.district)}, ${escapeSql(s.distanceKm)}, ${escapeSql(s.priceMin)}, ${escapeSql(s.priceMax)}, ${escapeSql(s.priceDisplay)}, ${escapeSql(s.rating)}, ${escapeSql(s.reviewCount)}, ${escapeSql(s.visitCount ?? 2500)}, ${escapeSql(s.openingHours)}, ${escapeSql(s.phone)}, ${escapeSql(s.website || '')}, ${escapeSql(JSON.stringify(s.images || []))}, ${escapeSql(JSON.stringify(s.tags || []))}, ${escapeSql(s.description)}, ${escapeSql(s.latitude)}, ${escapeSql(s.longitude)}, ${s.isFeatured ? 1 : 0}, ${s.isPopular ? 1 : 0}, ${escapeSql(s.createdAt)});`
         );
       }
 
@@ -794,7 +975,7 @@ class MysqlRelationalEngine {
         '  `comment` TEXT,',
         '  `images_json` JSON,',
         '  `created_at` VARCHAR(64),',
-        "  `status` ENUM('approved', 'hidden') DEFAULT 'approved'",
+        "  `status` ENUM('approved', 'pending', 'hidden') DEFAULT 'pending'",
         ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;',
         ''
       );
@@ -810,15 +991,17 @@ class MysqlRelationalEngine {
         '-- 6. BẢNG ĐỊA ĐIỂM YÊU THÍCH (favorites)',
         'DROP TABLE IF EXISTS `favorites`;',
         'CREATE TABLE `favorites` (',
-        '  `service_id` VARCHAR(100) NOT NULL PRIMARY KEY,',
-        '  `created_at` VARCHAR(64)',
+        '  `user_id` VARCHAR(64) NOT NULL,',
+        '  `service_id` VARCHAR(100) NOT NULL,',
+        '  `created_at` VARCHAR(64),',
+        '  PRIMARY KEY (`user_id`, `service_id`)',
         ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;',
         ''
       );
 
-      for (const favId of favorites) {
+      for (const fav of favorites) {
         lines.push(
-          `INSERT INTO \`favorites\` (\`service_id\`, \`created_at\`) VALUES (${escapeSql(favId)}, ${escapeSql(new Date().toISOString())});`
+          `INSERT INTO \`favorites\` (\`user_id\`, \`service_id\`, \`created_at\`) VALUES (${escapeSql(fav.user_id)}, ${escapeSql(fav.service_id)}, ${escapeSql(fav.created_at)});`
         );
       }
 
@@ -853,6 +1036,8 @@ class MysqlRelationalEngine {
   }
 }
 
+class BadRequestError extends Error {}
+
 function readJsonBody(req: any): Promise<any> {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -863,8 +1048,8 @@ function readJsonBody(req: any): Promise<any> {
       if (!data) return resolve({});
       try {
         resolve(JSON.parse(data));
-      } catch (e) {
-        reject(e);
+      } catch {
+        reject(new BadRequestError('Invalid JSON body'));
       }
     });
     req.on('error', reject);
@@ -876,8 +1061,67 @@ function sendJson(res: any, statusCode: number, payload: any) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Guest-Key');
   res.end(JSON.stringify(payload));
+}
+
+const GUEST_USER_ID = 'USR_GUEST';
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+function getBearerToken(req: any): string {
+  const header = String(req.headers?.authorization || '');
+  return header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+}
+
+// Khách vãng lai: mỗi thiết bị gửi một mã bí mật riêng (X-Guest-Key). Id công khai là bản băm của mã,
+// nên đọc được userId của một đánh giá cũng không giả mạo được khách đó.
+function getGuestReviewerId(req: any): string | null {
+  const key = String(req.headers?.['x-guest-key'] || '');
+  if (!/^[a-f0-9]{32}$/.test(key)) return null;
+  return `${GUEST_USER_ID}_${createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
+}
+
+// Người không phải Admin chỉ được đăng ký tài khoản mới (quyền user) và sửa hồ sơ của chính mình
+function mergeUsersForNonAdmin(serverUsers: any[], clientUsers: any[], callerId: string | undefined) {
+  const merged = serverUsers.map(u => ({ ...u }));
+  const takenUsernames = new Set(merged.map(u => String(u.username).toLowerCase()));
+  for (const cu of clientUsers) {
+    if (!cu?.id) continue;
+    const existing = merged.find(u => u.id === cu.id);
+    if (existing) {
+      if (existing.id === callerId) {
+        for (const key of ['fullName', 'email', 'phone', 'avatar']) {
+          if (cu[key] !== undefined) existing[key] = cu[key];
+        }
+      }
+    } else if (cu.username && !takenUsernames.has(String(cu.username).toLowerCase())) {
+      takenUsernames.add(String(cu.username).toLowerCase());
+      merged.push({ ...cu, role: 'user', status: 'active' });
+    }
+  }
+  return merged;
+}
+
+// Người không phải Admin chỉ được thêm đánh giá mới của chính mình, luôn ở trạng thái chờ duyệt.
+// Khách gửi với userId chung USR_GUEST, máy chủ gán lại thành id riêng của thiết bị.
+function mergeReviewsForNonAdmin(
+  serverReviews: any[],
+  clientReviews: any[],
+  reviewerId: string | null,
+  isGuest: boolean
+) {
+  if (!reviewerId) return serverReviews;
+  const existingIds = new Set(serverReviews.map(r => r.id));
+  const added = clientReviews
+    .filter(
+      r =>
+        r?.id &&
+        !existingIds.has(r.id) &&
+        (r.userId === reviewerId || (isGuest && r.userId === GUEST_USER_ID))
+    )
+    .map(r => ({ ...r, userId: reviewerId, status: 'pending' }));
+  return [...added, ...serverReviews];
 }
 
 export function createMysqlVitePlugin(projectRoot: string) {
@@ -888,6 +1132,8 @@ export function createMysqlVitePlugin(projectRoot: string) {
     }
     return engine;
   };
+  // Mã OTP đặt lại mật khẩu, theo id tài khoản (chỉ giữ trong bộ nhớ, hết hạn sau 5 phút)
+  const otpCodes = new Map<string, { code: string; expiresAt: number; attempts: number }>();
 
   return {
     name: 'dalat-mysql-database-middleware',
@@ -900,6 +1146,7 @@ export function createMysqlVitePlugin(projectRoot: string) {
         if (!url.startsWith('/api/mysql')) {
           return next();
         }
+        const query = new URLSearchParams(req.url.split('?')[1] || '');
 
         if (req.method === 'OPTIONS') {
           return sendJson(res, 200, { ok: true });
@@ -907,6 +1154,22 @@ export function createMysqlVitePlugin(projectRoot: string) {
 
         try {
           const db = getEngine();
+          // Người gọi được xác định bằng token máy chủ cấp lúc đăng nhập, không tin userId/role do client gửi
+          const token = getBearerToken(req);
+          const caller = db.getSessionUser(token);
+          const isAdmin = caller?.role === 'admin';
+          const callerId = caller?.id || GUEST_USER_ID;
+          // Khách vãng lai lưu dữ liệu riêng theo từng thiết bị thay vì dùng chung USR_GUEST
+          const ownerId = caller?.id || getGuestReviewerId(req) || GUEST_USER_ID;
+          const forbidden = () => sendJson(res, 403, { error: 'Admin permission required' });
+
+          // Yêu thích & lịch sử tìm kiếm: chỉ đọc/ghi được của chính mình
+          if (url === '/api/mysql/favorites' || url === '/api/mysql/search-history') {
+            const requestedUserId = query.get('userId');
+            if (requestedUserId && requestedUserId !== callerId) {
+              return sendJson(res, 403, { error: 'Cannot access another user\'s data' });
+            }
+          }
 
           if (url === '/api/mysql/status' && req.method === 'GET') {
             return sendJson(res, 200, db.getStatus());
@@ -917,6 +1180,7 @@ export function createMysqlVitePlugin(projectRoot: string) {
               return sendJson(res, 200, db.getServices());
             }
             if (req.method === 'PUT' || req.method === 'POST') {
+              if (!isAdmin) return forbidden();
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.services || [];
               db.saveAllServices(list);
@@ -924,11 +1188,26 @@ export function createMysqlVitePlugin(projectRoot: string) {
             }
           }
 
+          // Mọi người được tăng lượt xem 1 đơn vị; chỉ Admin được cộng số lượng tùy ý
+          if (url === '/api/mysql/services/visit' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            if (!body?.serviceId) {
+              return sendJson(res, 400, { error: 'serviceId is required' });
+            }
+            const incrementBy = isAdmin ? Number(body.incrementBy) || 1 : 1;
+            const visitCount = db.incrementVisitCount(String(body.serviceId), incrementBy);
+            if (visitCount === null) {
+              return sendJson(res, 404, { error: 'Service not found' });
+            }
+            return sendJson(res, 200, { visitCount });
+          }
+
           if (url === '/api/mysql/categories') {
             if (req.method === 'GET') {
               return sendJson(res, 200, db.getCategories());
             }
             if (req.method === 'PUT' || req.method === 'POST') {
+              if (!isAdmin) return forbidden();
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.categories || [];
               db.saveAllCategories(list);
@@ -943,71 +1222,147 @@ export function createMysqlVitePlugin(projectRoot: string) {
             if (req.method === 'PUT' || req.method === 'POST') {
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.users || [];
-              db.saveAllUsers(list);
-              return sendJson(res, 200, { success: true, count: list.length });
+              const users = isAdmin ? list : mergeUsersForNonAdmin(db.getUsers(), list, caller?.id);
+              db.saveAllUsers(users);
+              return sendJson(res, 200, { success: true, count: users.length });
             }
           }
 
-          if (url === '/api/mysql/passwords') {
-            if (req.method === 'GET') {
-              return sendJson(res, 200, db.getPasswords());
+          // Mật khẩu không bao giờ được trả về client: chỉ kiểm tra / đặt từng tài khoản
+          if (url === '/api/mysql/auth/verify' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            if (!body?.username || typeof body.password !== 'string') {
+              return sendJson(res, 400, { error: 'username and password are required' });
             }
-            if (req.method === 'PUT' || req.method === 'POST') {
-              const body = await readJsonBody(req);
-              db.savePasswords(body || {});
-              return sendJson(res, 200, { success: true });
+            const valid = db.verifyPassword(body.username, body.password);
+            const user = valid ? db.findUserByUsername(body.username) : null;
+            if (!user || user.status !== 'active') {
+              return sendJson(res, 200, { valid });
             }
+            return sendJson(res, 200, { valid, token: db.createSession(user.id) });
+          }
+
+          if (url === '/api/mysql/auth/session' && req.method === 'GET') {
+            return sendJson(res, 200, { user: caller });
+          }
+
+          if (url === '/api/mysql/auth/logout' && req.method === 'POST') {
+            if (token) db.deleteSession(token);
+            return sendJson(res, 200, { success: true });
+          }
+
+          // Chỉ đặt được mật khẩu lần đầu (lúc đăng ký). Đổi mật khẩu cũ phải qua OTP.
+          if (url === '/api/mysql/auth/password' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            if (!body?.username || typeof body.password !== 'string' || !body.password) {
+              return sendJson(res, 400, { error: 'username and password are required' });
+            }
+            if (!db.findUserByUsername(body.username)) {
+              return sendJson(res, 404, { error: 'User not found' });
+            }
+            if (db.hasPassword(body.username)) {
+              return sendJson(res, 403, { error: 'Password already set, use OTP reset' });
+            }
+            db.setPassword(body.username, body.password);
+            return sendJson(res, 200, { success: true });
+          }
+
+          if (url === '/api/mysql/auth/otp/request' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            const user = db.findUserByEmailOrPhone(body?.emailOrPhone);
+            if (!user) {
+              return sendJson(res, 404, { error: 'Account not found' });
+            }
+            const code = String(randomInt(0, 1000000)).padStart(6, '0');
+            otpCodes.set(user.id, { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0 });
+            // Mô phỏng gửi email/SMS: mã chỉ in ra terminal của máy chủ, không trả về client
+            console.log(`\n[OTP] Mã đặt lại mật khẩu cho "${user.username}": ${code} (hết hạn sau 5 phút)\n`);
+            return sendJson(res, 200, { success: true });
+          }
+
+          if (url === '/api/mysql/auth/otp/reset' && req.method === 'POST') {
+            const body = await readJsonBody(req);
+            if (!body?.emailOrPhone || typeof body.otp !== 'string' || typeof body.password !== 'string' || !body.password) {
+              return sendJson(res, 400, { error: 'emailOrPhone, otp and password are required' });
+            }
+            const user = db.findUserByEmailOrPhone(body.emailOrPhone);
+            const entry = user ? otpCodes.get(user.id) : undefined;
+            if (!user || !entry || entry.expiresAt < Date.now() || entry.attempts >= OTP_MAX_ATTEMPTS) {
+              if (user) otpCodes.delete(user.id);
+              return sendJson(res, 400, { error: 'OTP_EXPIRED' });
+            }
+            if (entry.code !== body.otp.trim()) {
+              entry.attempts++;
+              return sendJson(res, 400, { error: 'OTP_INVALID' });
+            }
+            otpCodes.delete(user.id);
+            db.setPassword(user.username, body.password);
+            db.deleteSessionsForUser(user.id);
+            return sendJson(res, 200, { success: true });
           }
 
           if (url === '/api/mysql/reviews') {
+            // Đánh giá chưa duyệt chỉ trả về cho Admin và cho chính người viết
+            const reviewerId = caller ? caller.id : getGuestReviewerId(req);
             if (req.method === 'GET') {
-              return sendJson(res, 200, db.getReviews());
+              const all = db.getReviews();
+              return sendJson(
+                res,
+                200,
+                isAdmin ? all : all.filter(r => r.status === 'approved' || (r.status === 'pending' && r.userId === reviewerId))
+              );
             }
             if (req.method === 'PUT' || req.method === 'POST') {
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.reviews || [];
-              db.saveAllReviews(list);
-              return sendJson(res, 200, { success: true, count: list.length });
+              const reviews = isAdmin ? list : mergeReviewsForNonAdmin(db.getReviews(), list, reviewerId, !caller);
+              db.saveAllReviews(reviews);
+              return sendJson(res, 200, { success: true, count: reviews.length });
             }
           }
 
           if (url === '/api/mysql/favorites') {
             if (req.method === 'GET') {
-              return sendJson(res, 200, db.getFavorites());
+              return sendJson(res, 200, db.getFavorites(ownerId));
             }
             if (req.method === 'PUT' || req.method === 'POST') {
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.favorites || [];
-              db.saveFavorites(list);
+              db.saveFavorites(ownerId, list);
               return sendJson(res, 200, { success: true, count: list.length });
             }
           }
 
           if (url === '/api/mysql/search-history') {
             if (req.method === 'GET') {
-              return sendJson(res, 200, db.getSearchHistory());
+              return sendJson(res, 200, db.getSearchHistory(ownerId));
             }
             if (req.method === 'PUT' || req.method === 'POST') {
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.history || [];
-              db.saveSearchHistory(list);
+              db.saveSearchHistory(ownerId, list);
               return sendJson(res, 200, { success: true, count: list.length });
             }
           }
 
           if (url === '/api/mysql/notifications') {
+            // Mỗi tài khoản (hoặc mỗi thiết bị khách) có trạng thái "đã đọc" riêng
+            const readerId = caller?.id || getGuestReviewerId(req) || GUEST_USER_ID;
             if (req.method === 'GET') {
-              return sendJson(res, 200, db.getNotifications());
+              return sendJson(res, 200, db.getNotifications(readerId));
             }
             if (req.method === 'PUT' || req.method === 'POST') {
               const body = await readJsonBody(req);
               const list = Array.isArray(body) ? body : body.notifications || [];
-              db.saveNotifications(list);
+              // Chỉ Admin được thay đổi danh sách thông báo; người khác chỉ đánh dấu đã đọc
+              if (isAdmin) db.saveNotifications(list);
+              db.markNotificationsRead(readerId, list.filter((n: any) => n?.isRead).map((n: any) => String(n.id)));
               return sendJson(res, 200, { success: true, count: list.length });
             }
           }
 
           if (url === '/api/mysql/reset' && req.method === 'POST') {
+            if (!isAdmin) return forbidden();
             db.initializeSchemaAndSeed(true);
             return sendJson(res, 200, {
               success: true,
@@ -1017,7 +1372,10 @@ export function createMysqlVitePlugin(projectRoot: string) {
 
           return sendJson(res, 404, { error: `Unknown MySQL endpoint: ${url}` });
         } catch (err: any) {
-          return sendJson(res, 500, { error: err?.message || 'MySQL Database Error' });
+          if (err instanceof BadRequestError) {
+            return sendJson(res, 400, { error: err.message });
+          }
+          return sendJson(res, 500,{ error: err?.message || 'MySQL Database Error' });
         }
       });
     },

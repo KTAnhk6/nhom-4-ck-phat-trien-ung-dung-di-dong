@@ -28,7 +28,7 @@
 
 ### A. Chức năng chung:
 1. **Đăng nhập / Đăng ký**: Hỗ trợ xác thực người dùng, lưu phiên đăng nhập cục bộ.
-2. **Quên mật khẩu**: Quy trình khôi phục mật khẩu thông qua xác thực mã OTP (mặc định demo: `123456`).
+2. **Quên mật khẩu**: Quy trình khôi phục mật khẩu thông qua xác thực mã OTP 6 số ngẫu nhiên, hết hạn sau 5 phút (bản demo in mã ra terminal chạy máy chủ).
 3. **Trang chủ**: Thời tiết Đà Lạt se lạnh, gợi ý trang phục/hoạt động, danh mục dạng lướt ngang, điểm đến nổi bật và cẩm nang du lịch.
 4. **Danh sách dịch vụ**: Khám phá các địa điểm tham quan, cà phê sống ảo, homestay, ẩm thực đặc sản và tour trải nghiệm.
 5. **Xem chi tiết dịch vụ**: Hình ảnh chất lượng cao, khoảng cách tới Chợ Đà Lạt, mức giá, giờ mở cửa, số điện thoại liên hệ, mô tả chi tiết, tọa độ GPS.
@@ -93,7 +93,7 @@ Tại màn hình Đăng nhập (Login) hoặc Trang cá nhân (Profile), đã c�
 - **Thành viên du lịch (Member - Tuấn Anh)**:
   - Tài khoản: `tuananh`
   - Mật khẩu: `123456`
-- **Mã OTP khôi phục mật khẩu demo**: `123456`
+- **Mã OTP khôi phục mật khẩu**: mã ngẫu nhiên, xem dòng `[OTP]` trong terminal đang chạy `npm run web`
 ## 6. Link drive họp nhóm:
 * [Link Drive họp nhóm tuần 1](https://drive.google.com/file/d/1QAphEp2UbY--LHKKas2vd1iUwyvQNodV/view?usp=sharing)
 * [Link Drive họp nhóm tuần 2](https://drive.google.com/file/d/1Zn7Xkr6i1ysmA_QynVV2OH68lLe4NTt-/view?usp=sharing)

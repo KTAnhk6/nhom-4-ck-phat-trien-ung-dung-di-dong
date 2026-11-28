@@ -19,7 +19,7 @@ import {
 } from 'react-native';
 import { ADMOB_CONFIG } from '../config/apiConfig';
 import { colors } from '../theme/colors';
-import { borderRadius, shadows, spacing } from '../theme/spacing';
+import { borderRadius, shadows } from '../theme/spacing';
 import { useTourism } from '../context/TourismContext';
 import { useAuth } from '../context/AuthContext';
 

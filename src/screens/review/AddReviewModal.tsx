@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   StyleSheet,
@@ -35,45 +36,43 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
   onClose,
   onSuccess,
 }) => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { currentUser, isGuest } = useAuth();
-  const { addReview, navigate } = useTourism();
+  const { addReview } = useTourism();
 
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
+  const [guestName, setGuestName] = useState(
+    currentUser?.fullName && currentUser.fullName !== 'Khách'
+      ? currentUser.fullName
+      : 'Khách Du Lịch'
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleSubmit = async () => {
-    if (isGuest || currentUser?.role === 'guest') {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Bạn đang duyệt ở chế độ Khách. Vui lòng đăng nhập hoặc đăng ký tài khoản để gửi đánh giá!',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          {
-            text: 'Đăng nhập ngay',
-            onPress: () => {
-              onClose();
-              navigate('LOGIN');
-            },
-          },
-        ]
-      );
-      return;
-    }
-
     if (!comment.trim()) {
-      Alert.alert('Thông báo', 'Vui lòng nhập nội dung đánh giá của bạn');
+      Alert.alert(
+        language === 'vi' ? 'Thông báo' : 'Notice',
+        language === 'vi' ? 'Vui lòng nhập nội dung đánh giá của bạn' : 'Please enter your review content'
+      );
       return;
     }
 
     setIsSubmitting(true);
     try {
+      // Hiệu ứng delay gửi bài đánh giá lên hàng đợi kiểm duyệt của Admin
+      await new Promise<void>(resolve => setTimeout(() => resolve(), 650));
+
+      const displayAuthorName =
+        isGuest || currentUser?.role === 'guest'
+          ? guestName.trim() || (language === 'vi' ? 'Khách Du Lịch' : 'Tourist Guest')
+          : currentUser?.fullName || (language === 'vi' ? 'Du Khách' : 'Tourist');
+
       await addReview({
         serviceId,
         serviceName,
         userId: currentUser?.id || 'USR_GUEST',
-        userName: currentUser?.fullName || 'Khách Du Lịch',
+        userName: displayAuthorName,
         userAvatar:
           currentUser?.avatar ||
           'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80',
@@ -82,10 +81,18 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
       });
       setComment('');
       setRating(5);
-      Alert.alert('Cảm ơn bạn!', 'Đánh giá của bạn đã được ghi nhận.');
+      Alert.alert(
+        language === 'vi' ? '⏳ Đã gửi (Chờ Admin duyệt)' : '⏳ Submitted (Pending Admin Approval)',
+        language === 'vi'
+          ? 'Bài đánh giá của bạn đã được ghi nhận! Hiện tại chỉ mình bạn nhìn thấy đánh giá này. Sau khi Admin phê duyệt, đánh giá sẽ hiển thị công khai cho tất cả mọi người.'
+          : 'Your review has been recorded! Currently only you can see this review. Once approved by Admin, it will be publicly visible to all other users.'
+      );
       onSuccess();
-    } catch (e) {
-      Alert.alert('Lỗi', 'Không thể gửi đánh giá, vui lòng thử lại');
+    } catch {
+      Alert.alert(
+        language === 'vi' ? 'Lỗi' : 'Error',
+        language === 'vi' ? 'Không thể gửi đánh giá, vui lòng thử lại' : 'Could not submit review, please try again'
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -105,24 +112,30 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
 
           <Text style={styles.serviceNameText}>{serviceName}</Text>
 
-          {/* Guest restriction warning notice */}
+          {/* Moderation Policy Banner */}
+          <View style={{ backgroundColor: '#FDF4E7', padding: 10, borderRadius: 6, marginBottom: 12, borderWidth: 1, borderColor: '#F59E0B' }}>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: '#B45309', marginBottom: 2 }}>
+              {language === 'vi' ? '⏳ CƠ CHẾ KIỂM DUYỆT ĐÁNH GIÁ CỦA ADMIN' : '⏳ ADMIN REVIEW MODERATION POLICY'}
+            </Text>
+            <Text style={{ fontSize: 11, color: colors.text, lineHeight: 15 }}>
+              {language === 'vi'
+                ? 'Lúc đầu chỉ mình bạn nhìn thấy bài đánh giá vừa đăng. Sau khi Quản trị viên (Admin) phê duyệt, bài đánh giá mới hiển thị công khai tới tất cả người dùng khác.'
+                : 'Initially, only you can see your submitted review. Once approved by the Administrator, it will become visible to all other users.'}
+            </Text>
+          </View>
+
           {(isGuest || currentUser?.role === 'guest') && (
-            <View style={{ backgroundColor: colors.warningLight, padding: 10, borderRadius: 3, marginBottom: 12, borderWidth: 1, borderColor: colors.warning }}>
-              <Text style={{ fontSize: 11, fontWeight: '700', color: colors.warning, marginBottom: 2 }}>
-                ⚠️ TÀI KHOẢN KHÁCH BỊ GIỚI HẠN
+            <View style={{ marginBottom: 10 }}>
+              <Text style={styles.commentLabel}>
+                {language === 'vi' ? 'Tên hiển thị của bạn (Tài khoản Khách):' : 'Your display name (Guest):'}
               </Text>
-              <Text style={{ fontSize: 11, color: colors.text, marginBottom: 8, lineHeight: 15 }}>
-                Bạn đang duyệt ở chế độ Khách. Vui lòng đăng nhập hoặc tạo tài khoản để gửi đánh giá điểm đến này.
-              </Text>
-              <TouchableOpacity
-                style={{ backgroundColor: colors.text, paddingVertical: 6, borderRadius: 2, alignItems: 'center' }}
-                onPress={() => {
-                  onClose();
-                  navigate('LOGIN');
-                }}
-              >
-                <Text style={{ color: '#FFF', fontSize: 11, fontWeight: '700' }}>ĐĂNG NHẬP NGAY →</Text>
-              </TouchableOpacity>
+              <TextInput
+                style={[styles.commentInput, { height: 40, marginBottom: 4, paddingVertical: 8 }]}
+                placeholder={language === 'vi' ? 'Nhập tên của bạn...' : 'Enter your name...'}
+                placeholderTextColor={colors.textLight}
+                value={guestName}
+                onChangeText={setGuestName}
+              />
             </View>
           )}
 
@@ -136,16 +149,18 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
               onRatingChange={setRating}
             />
             <Text style={styles.starScoreHint}>
-              {rating === 5 && 'Tuyệt vời (5 sao)'}
-              {rating === 4 && 'Rất tốt (4 sao)'}
-              {rating === 3 && 'Bình thường (3 sao)'}
-              {rating === 2 && 'Chưa hài lòng (2 sao)'}
-              {rating === 1 && 'Rất tệ (1 sao)'}
+              {rating === 5 && (language === 'vi' ? 'Tuyệt vời (5 sao)' : 'Excellent (5 stars)')}
+              {rating === 4 && (language === 'vi' ? 'Rất tốt (4 sao)' : 'Very Good (4 stars)')}
+              {rating === 3 && (language === 'vi' ? 'Bình thường (3 sao)' : 'Average (3 stars)')}
+              {rating === 2 && (language === 'vi' ? 'Chưa hài lòng (2 sao)' : 'Poor (2 stars)')}
+              {rating === 1 && (language === 'vi' ? 'Rất tệ (1 sao)' : 'Terrible (1 star)')}
             </Text>
           </View>
 
           {/* Comment Input */}
-          <Text style={styles.commentLabel}>Nhận xét của bạn:</Text>
+          <Text style={styles.commentLabel}>
+            {language === 'vi' ? 'Nhận xét của bạn:' : 'Your review:'}
+          </Text>
           <TextInput
             style={styles.commentInput}
             placeholder={t('yourComment')}
@@ -163,13 +178,20 @@ export const AddReviewModal: React.FC<AddReviewModalProps> = ({
               <Text style={styles.cancelText}>{t('cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={styles.submitBtn}
+              style={[styles.submitBtn, isSubmitting && { opacity: 0.75 }]}
               onPress={handleSubmit}
               disabled={isSubmitting}
             >
-              <Text style={styles.submitText}>
-                {isSubmitting ? 'Đang gửi...' : t('submitReview')}
-              </Text>
+              {isSubmitting ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="small" color="#FFF" />
+                  <Text style={styles.submitText}>
+                    {language === 'vi' ? 'Đang gửi chờ duyệt...' : 'Submitting...'}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.submitText}>{t('submitReview')}</Text>
+              )}
             </TouchableOpacity>
           </View>
         </View>

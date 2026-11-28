@@ -67,8 +67,10 @@ interface TourismContextType {
   toggleFavorite: (serviceId: string) => Promise<boolean>;
   isFavorite: (serviceId: string) => boolean;
   addReview: (data: Omit<Review, 'id' | 'createdAt' | 'status'>) => Promise<Review>;
+  approveReview: (reviewId: string) => Promise<void>;
   toggleReviewStatus: (reviewId: string) => Promise<void>;
   deleteReview: (reviewId: string) => Promise<void>;
+  recordServiceVisit: (serviceId: string, incrementBy?: number) => Promise<number>;
   addSearchQuery: (query: string) => Promise<void>;
   clearSearchHistory: () => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -107,9 +109,9 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [navigationStack, setNavigationStack] = useState<ScreenState[]>([{ name: 'HOME' }]);
 
   // AdMob States (Theo chuẩn BinhGold24)
-  const [adsInitialized, setAdsInitialized] = useState<boolean>(false);
-  const [navigationPending, setNavigationPending] = useState<boolean>(false);
-  const [lastInterstitialTime, setLastInterstitialTime] = useState<number>(0);
+  const [, setAdsInitialized] = useState<boolean>(false);
+  const [, setNavigationPending] = useState<boolean>(false);
+  const [, setLastInterstitialTime] = useState<number>(0);
   const [isInterstitialVisible, setIsInterstitialVisible] = useState<boolean>(false);
 
   const interstitial = useMemo(
@@ -124,7 +126,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const pendingNavigationRef = useRef<(() => void) | null>(null);
-  const lastInterstitialShownRef = useRef<number>(0);
+  // Tính chu kỳ từ lúc mở app để không hiện quảng cáo xen kẽ ngay lần chuyển trang đầu tiên
+  const lastInterstitialShownRef = useRef<number>(Date.now());
   const interstitialLoadedRef = useRef<boolean>(false);
   const adsInitializedRef = useRef<boolean>(false);
   const retryInterstitialRef = useRef<any>(null);
@@ -190,11 +193,11 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!active) return;
         try {
           const savedTimestamp = Number(await AsyncStorage.getItem(LAST_SHOWN_KEY));
-          if (Number.isFinite(savedTimestamp) && savedTimestamp > 0) {
+          if (Number.isFinite(savedTimestamp) && savedTimestamp > lastInterstitialShownRef.current) {
             lastInterstitialShownRef.current = savedTimestamp;
             setLastInterstitialTime(savedTimestamp);
           }
-        } catch (e) { }
+        } catch { }
         if (!active) return;
         adsInitializedRef.current = true;
         setAdsInitialized(true);
@@ -225,10 +228,10 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     AsyncStorage.removeItem(LAST_SHOWN_KEY).catch(() => { });
   };
 
-  const closeInterstitial = () => {
+  const closeInterstitial = useCallback(() => {
     finishPendingNavigation();
     interstitial.load();
-  };
+  }, [finishPendingNavigation, interstitial]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -242,7 +245,7 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
       (window as any).__getServicesCount = () => services.length;
       (window as any).__getServices = () => services;
     }
-  }, [closeInterstitial, services]);
+  }, [closeInterstitial, services, COOLDOWN_MS]);
 
   // Hàm kiểm tra và kích hoạt Interstitial Ads khi ấn nút chuyển trang (Chu kỳ: tắt tạm thời trong 3 phút sau khi xem quảng cáo)
   const executeWithInterstitialCheck = (targetScreen: ScreenName, executeAction: () => void) => {
@@ -269,8 +272,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
 
-    // Nếu tắt quảng cáo AdMob trong config
-    if (!ADMOB_CONFIG.IS_ENABLED) {
+    // Nếu tắt quảng cáo AdMob trong config hoặc có cờ chụp ảnh màn hình báo cáo
+    if (!ADMOB_CONFIG.IS_ENABLED || (typeof window !== 'undefined' && (window as any).__DISABLE_ADS__)) {
       executeAction();
       return;
     }
@@ -328,6 +331,21 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     refreshData();
   }, []);
 
+  // Tải lại yêu thích & lịch sử tìm kiếm của đúng người dùng mỗi khi đổi tài khoản
+  const userDataLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!userDataLoadedRef.current) {
+      userDataLoadedRef.current = true; // lần đầu đã được refreshData() tải
+      return;
+    }
+    Promise.all([tourismService.getFavorites(), tourismService.getSearchHistory()])
+      .then(([favList, histList]) => {
+        setFavorites(favList);
+        setSearchHistory(histList);
+      })
+      .catch(e => console.error('Error loading user data:', e));
+  }, [currentUser?.id]);
+
   // Compute filtered services whenever search, filter or raw services change
   useEffect(() => {
     tourismService
@@ -337,24 +355,11 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Navigation methods
   const navigate = (screen: ScreenName, params?: Partial<ScreenState>) => {
-    // Chặn người dùng thường và khách truy cập trang Admin
+    // Chặn người dùng thường truy cập mọi trang Admin (kể cả ADMIN_WEB_PORTAL)
     if (screen.startsWith('ADMIN_') && currentUser?.role !== 'admin') {
       Alert.alert(
         'Không có quyền truy cập',
         'Khu vực này dành riêng cho Quản trị viên (Admin). Vui lòng đăng nhập với tài khoản Admin để truy cập.'
-      );
-      return;
-    }
-
-    // Chặn khách truy cập danh sách Yêu thích
-    if (screen === 'FAVORITES' && (!currentUser || isGuest || currentUser.role === 'guest')) {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Chức năng Lưu địa điểm yêu thích chỉ dành cho Thành viên. Vui lòng đăng nhập hoặc đăng ký tài khoản!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
       );
       return;
     }
@@ -370,23 +375,34 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     });
   };
 
+  // Quay lại không hiện quảng cáo xen kẽ (chỉ hiện khi mở trang mới)
   const goBack = () => {
+    if (pendingNavigationRef.current !== null) return;
     if (navigationStack.length > 1) {
       const nextStack = [...navigationStack];
       nextStack.pop();
       const previous = nextStack[nextStack.length - 1];
-      executeWithInterstitialCheck(previous.name, () => {
-        setNavigationStack(nextStack);
-        setCurrentScreen(previous);
-      });
+      setNavigationStack(nextStack);
+      setCurrentScreen(previous);
     } else {
-      executeWithInterstitialCheck('HOME', () => {
-        setCurrentScreen({ name: 'HOME' });
-      });
+      setCurrentScreen({ name: 'HOME' });
     }
   };
 
+  const recordServiceVisit = async (serviceId: string, incrementBy = 1) => {
+    const nextCount = await tourismService.recordServiceVisit(serviceId, incrementBy);
+    setServices(prev =>
+      prev.map(s =>
+        isSameServiceId(s.id, serviceId)
+          ? { ...s, visitCount: nextCount || (s.visitCount || 2500) + incrementBy }
+          : s
+      )
+    );
+    return nextCount;
+  };
+
   const navigateToDetail = (serviceId: string) => {
+    recordServiceVisit(serviceId, 1).catch(() => {});
     navigate('SERVICE_DETAIL', { serviceId });
   };
 
@@ -410,20 +426,8 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setFilter(DEFAULT_FILTER);
   };
 
-  // Actions
+  // Actions (Tài khoản Khách được sử dụng đầy đủ mọi tính năng không bị giới hạn)
   const toggleFavorite = async (serviceId: string) => {
-    // Chặn tài khoản khách lưu yêu thích
-    if (isGuest || currentUser?.role === 'guest') {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Bạn đang duyệt với tư cách Khách. Vui lòng đăng nhập hoặc tạo tài khoản để lưu các địa điểm vào danh sách yêu thích!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
-      );
-      return false;
-    }
     const isNowFav = await tourismService.toggleFavorite(serviceId);
     setFavorites(prev =>
       isNowFav
@@ -434,28 +438,21 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const isFavorite = (serviceId: string) => {
-    if (!currentUser || isGuest || currentUser.role === 'guest') {
+    if (!currentUser) {
       return false;
     }
     return favorites.some(favId => isSameServiceId(favId, serviceId));
   };
 
   const addReview = async (data: Omit<Review, 'id' | 'createdAt' | 'status'>) => {
-    // Chặn tài khoản khách viết đánh giá
-    if (isGuest || currentUser?.role === 'guest') {
-      Alert.alert(
-        'Chế độ Khách (Giới hạn tính năng)',
-        'Bạn đang duyệt ở chế độ Khách. Vui lòng đăng nhập hoặc tạo tài khoản để gửi nhận xét và chấm điểm sao!',
-        [
-          { text: 'Đóng', style: 'cancel' },
-          { text: 'Đăng nhập ngay', onPress: () => navigate('LOGIN') },
-        ]
-      );
-      throw new Error('Guest cannot add review');
-    }
     const newRev = await tourismService.addReview(data);
     await refreshData();
     return newRev;
+  };
+
+  const approveReview = async (reviewId: string) => {
+    await tourismService.approveReview(reviewId);
+    await refreshData();
   };
 
   const toggleReviewStatus = async (reviewId: string) => {
@@ -527,7 +524,7 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
       value={{
         services,
         categories,
-        favorites: !currentUser || isGuest || currentUser.role === 'guest' ? [] : favorites,
+        favorites: !currentUser ? [] : favorites,
         searchHistory,
         notifications,
         unreadNotificationCount,
@@ -550,8 +547,10 @@ export const TourismProvider: React.FC<{ children: React.ReactNode }> = ({ child
         toggleFavorite,
         isFavorite,
         addReview,
+        approveReview,
         toggleReviewStatus,
         deleteReview,
+        recordServiceVisit,
         addSearchQuery,
         clearSearchHistory,
         markAllNotificationsRead,

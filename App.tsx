@@ -10,7 +10,7 @@
  * - Việt: Quản trị hệ thống (Admin Dashboard, Services, Categories, Users, Reviews, Notifications, Stats)
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -29,15 +29,13 @@ import { colors } from './src/theme/colors';
 
 // Google Mobile Ads (Bước 2: Chuẩn BinhGold24 / Google Quickstart)
 import mobileAds, {
-  AdEventType,
   BannerAd,
   BannerAdSize,
-  InterstitialAd as GoogleMobileInterstitialAd,
   TestIds,
 } from 'react-native-google-mobile-ads';
 
 // Context Providers
-import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
+import { LanguageProvider } from './src/context/LanguageContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { TourismProvider, useTourism } from './src/context/TourismContext';
 
@@ -45,7 +43,6 @@ import { TourismProvider, useTourism } from './src/context/TourismContext';
 import { Header } from './src/components/Header';
 import { BottomNav } from './src/components/BottomNav';
 import { FloatingChatButton } from './src/components/FloatingChatButton';
-import { AdBanner } from './src/components/AdBanner';
 import { AppOpenAd } from './src/components/AppOpenAd';
 import { InterstitialAd } from './src/components/InterstitialAd';
 
@@ -71,6 +68,7 @@ import { ManageUsersScreen } from './src/screens/admin/ManageUsersScreen';
 import { ManageReviewsScreen } from './src/screens/admin/ManageReviewsScreen';
 import { ManageNotificationsScreen } from './src/screens/admin/ManageNotificationsScreen';
 import { AdminStatsScreen } from './src/screens/admin/AdminStatsScreen';
+import { WebAdminPortal } from './src/screens/admin/WebAdminPortal';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -115,8 +113,36 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
 
 const MainNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
-  const { currentScreen, goBack, isLoading } = useTourism();
-  const { currentUser, isAdmin, isLoading: authLoading } = useAuth();
+  const { currentScreen, goBack, isLoading, navigate, navigateToDetail } = useTourism();
+  const { currentUser, isAdmin, isLoading: authLoading, login, loginAsGuest, logout } = useAuth();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      (window as any).__APP_NAV__ = {
+        navigate,
+        navigateToDetail,
+        login,
+        loginAsGuest,
+        logout,
+        currentScreen,
+        currentUser,
+      };
+    }
+  }, [navigate, navigateToDetail, login, loginAsGuest, logout, currentScreen, currentUser]);
+
+  // Chờ tải xong phiên đăng nhập rồi mới mở ?admin=web, để bộ chặn quyền Admin kiểm tra đúng người dùng
+  const adminUrlHandledRef = useRef(false);
+  useEffect(() => {
+    if (authLoading || adminUrlHandledRef.current) return;
+    adminUrlHandledRef.current = true;
+    if (typeof window !== 'undefined') {
+      const search = window.location.search || '';
+      const hash = window.location.hash || '';
+      if (search.includes('admin=web') || hash.includes('admin')) {
+        navigate('ADMIN_WEB_PORTAL');
+      }
+    }
+  }, [authLoading, navigate]);
 
   // Android hardware back button handler
   useEffect(() => {
@@ -145,7 +171,14 @@ const MainNavigator: React.FC = () => {
       });
   }, []);
 
-  if (isLoading || authLoading) {
+  // Chỉ chặn bằng màn hình chờ ở lần tải đầu; các lần tải sau (đăng nhập, đăng ký, làm mới)
+  // không được gỡ màn hình hiện tại, nếu không form sẽ mất dữ liệu và thông báo lỗi
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
+  useEffect(() => {
+    if (!isLoading && !authLoading) setInitialLoadDone(true);
+  }, [isLoading, authLoading]);
+
+  if (!initialLoadDone) {
     return (
       <View style={[styles.loadingCenter, { paddingTop: insets.top }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -154,15 +187,18 @@ const MainNavigator: React.FC = () => {
   }
 
   // Determine which screens need top Header and Bottom Navigation
+  const isWebAdminScreen = currentScreen.name === 'ADMIN_WEB_PORTAL';
   const isAuthScreen =
-    !currentUser ||
-    currentScreen.name === 'LOGIN' ||
-    currentScreen.name === 'REGISTER' ||
-    currentScreen.name === 'FORGOT_PASSWORD';
+    !isWebAdminScreen &&
+    (!currentUser ||
+      currentScreen.name === 'LOGIN' ||
+      currentScreen.name === 'REGISTER' ||
+      currentScreen.name === 'FORGOT_PASSWORD');
 
   const isDetailScreen = currentScreen.name === 'SERVICE_DETAIL';
 
   const showBottomNav =
+    !isWebAdminScreen &&
     !!currentUser &&
     (currentScreen.name === 'HOME' ||
       currentScreen.name === 'SERVICE_LIST' ||
@@ -170,9 +206,13 @@ const MainNavigator: React.FC = () => {
       currentScreen.name === 'CHATBOT' ||
       currentScreen.name === 'PROFILE');
 
-  const showHeader = !!currentUser && !isAuthScreen && !isDetailScreen;
+  const showHeader = !isWebAdminScreen && !!currentUser && !isAuthScreen && !isDetailScreen;
 
   const renderActiveScreen = () => {
+    if (currentScreen.name === 'ADMIN_WEB_PORTAL') {
+      return <WebAdminPortal />;
+    }
+
     // Nếu chưa đăng nhập (hoặc vừa bấm Đăng xuất), luôn hiển thị màn hình Auth (Login)
     if (!currentUser) {
       if (currentScreen.name === 'REGISTER') return <RegisterScreen />;
@@ -253,11 +293,11 @@ const MainNavigator: React.FC = () => {
       {showHeader && <Header showBack={currentScreen.name !== 'HOME'} />}
       <View style={styles.screenContainer}>
         <ErrorBoundary>{renderActiveScreen()}</ErrorBoundary>
-        <FloatingChatButton visible={!isAuthScreen && currentScreen.name !== 'CHATBOT'} />
+        <FloatingChatButton visible={!isAuthScreen && !isWebAdminScreen && currentScreen.name !== 'CHATBOT'} />
       </View>
 
       {/* Google AdMob Banner Ads ở bottom (Ẩn hoàn toàn đối với tài khoản Admin) */}
-      {!isAdmin && (
+      {!isAdmin && !isWebAdminScreen && (
         <View style={styles.bottomBannerWrapper}>
           <BannerAd
             unitId={TestIds.BANNER}
@@ -268,8 +308,8 @@ const MainNavigator: React.FC = () => {
       )}
 
       {showBottomNav && <BottomNav />}
-      {!isAdmin && <AppOpenAd />}
-      {!isAdmin && <InterstitialAd />}
+      {!isAdmin && !(typeof window !== 'undefined' && (window as any).__DISABLE_ADS__) && <AppOpenAd />}
+      {!isAdmin && !(typeof window !== 'undefined' && (window as any).__DISABLE_ADS__) && <InterstitialAd />}
     </View>
   );
 };
