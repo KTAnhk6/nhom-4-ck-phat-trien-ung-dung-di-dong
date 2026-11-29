@@ -41,7 +41,11 @@ export const ForgotPasswordScreen: React.FC = () => {
       return;
     }
     setErrorMsg('');
-    setInfoMsg('Mã OTP 6 số đã được gửi, có hiệu lực trong 5 phút (bản demo: xem mã ở terminal chạy máy chủ)');
+    setInfoMsg(
+      res.demoOtp
+        ? `Tin nhắn (mô phỏng) từ Đà Lạt Wander: Mã OTP của bạn là ${res.demoOtp}, có hiệu lực trong 5 phút.`
+        : 'Mã OTP 6 số đã được gửi, có hiệu lực trong 5 phút.'
+    );
     setStep(2);
   };
 

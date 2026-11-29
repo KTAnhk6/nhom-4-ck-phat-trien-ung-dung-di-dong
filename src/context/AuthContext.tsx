@@ -16,7 +16,7 @@ interface AuthContextType {
   login: (usernameOrEmail: string, passwordPlain: string) => Promise<{ success: boolean; error?: string }>;
   loginAsGuest: () => Promise<void>;
   register: (data: { username: string; email: string; fullName: string; phone: string; passwordPlain: string; role?: Role }) => Promise<{ success: boolean; error?: string }>;
-  requestPasswordOtp: (emailOrPhone: string) => Promise<{ success: boolean; error?: string }>;
+  requestPasswordOtp: (emailOrPhone: string) => Promise<{ success: boolean; error?: string; demoOtp?: string }>;
   resetPassword: (emailOrPhone: string, otp: string, newPasswordPlain: string) => Promise<{ success: boolean; error?: string }>;
   updateProfile: (updates: Partial<User>) => Promise<User | null>;
   logout: () => Promise<void>;

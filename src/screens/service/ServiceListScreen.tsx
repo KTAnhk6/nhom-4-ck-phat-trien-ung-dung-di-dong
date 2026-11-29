@@ -143,7 +143,14 @@ export const ServiceListScreen: React.FC = () => {
         </Text>
         <TouchableOpacity onPress={() => setModalVisible(true)}>
           <Text style={styles.sortIndicator}>
-            {language === 'vi' ? 'Sắp xếp' : 'Sort'}: {filter?.sortBy || 'popular'} ▾
+            {language === 'vi' ? 'Sắp xếp' : 'Sort'}: {t(({
+              popular: 'sortPopular',
+              rating_desc: 'sortRatingDesc',
+              distance_asc: 'sortDistanceAsc',
+              price_asc: 'sortPriceAsc',
+              price_desc: 'sortPriceDesc',
+              name_asc: 'sortNameAsc',
+            } as const)[filter?.sortBy || 'popular'])} ▾
           </Text>
         </TouchableOpacity>
       </View>

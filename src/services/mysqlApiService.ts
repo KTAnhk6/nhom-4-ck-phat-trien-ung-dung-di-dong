@@ -164,13 +164,13 @@ class MysqlApiClient {
     await this.request('/auth/logout', { method: 'POST' });
   }
 
-  /** Trả về mã HTTP của máy chủ (200 = đã gửi OTP, 404 = không có tài khoản), null nếu mất kết nối. */
-  async requestPasswordOtp(emailOrPhone: string): Promise<number | null> {
-    const res = await this.send('/auth/otp/request', {
+  /** Trả về mã HTTP (200 = đã gửi OTP, 404 = không có tài khoản) kèm mã OTP mô phỏng, null nếu mất kết nối. */
+  async requestPasswordOtp(emailOrPhone: string): Promise<{ status: number; demoOtp?: string } | null> {
+    const res = await this.send<{ demoOtp?: string }>('/auth/otp/request', {
       method: 'POST',
       body: JSON.stringify({ emailOrPhone }),
     });
-    return res ? res.status : null;
+    return res ? { status: res.status, demoOtp: res.data?.demoOtp } : null;
   }
 
   /** Trả về { ok, error } với error là 'OTP_INVALID' | 'OTP_EXPIRED' | ..., null nếu mất kết nối. */

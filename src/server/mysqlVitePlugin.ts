@@ -1275,9 +1275,9 @@ export function createMysqlVitePlugin(projectRoot: string) {
             }
             const code = String(randomInt(0, 1000000)).padStart(6, '0');
             otpCodes.set(user.id, { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0 });
-            // Mô phỏng gửi email/SMS: mã chỉ in ra terminal của máy chủ, không trả về client
+            // Bản demo chưa nối dịch vụ email/SMS thật: in mã ra terminal và trả về để app hiển thị như tin nhắn mô phỏng
             console.log(`\n[OTP] Mã đặt lại mật khẩu cho "${user.username}": ${code} (hết hạn sau 5 phút)\n`);
-            return sendJson(res, 200, { success: true });
+            return sendJson(res, 200, { success: true, demoOtp: code });
           }
 
           if (url === '/api/mysql/auth/otp/reset' && req.method === 'POST') {
