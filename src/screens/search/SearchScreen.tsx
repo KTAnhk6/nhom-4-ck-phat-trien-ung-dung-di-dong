@@ -92,8 +92,8 @@ export const SearchScreen: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* When user hasn't typed anything, show Search History & Popular Keywords */}
-      {searchQuery.trim().length === 0 ? (
+      {/* When user hasn't typed anything and no filter is applied, show Search History & Popular Keywords */}
+      {searchQuery.trim().length === 0 && !isFilterActive ? (
         <ScrollView style={styles.suggestionsScroll} showsVerticalScrollIndicator={false}>
           {/* Member assignment badge */}
           <View style={styles.memberTag}>
@@ -160,9 +160,13 @@ export const SearchScreen: React.FC = () => {
         <View style={styles.resultsContainer}>
           <View style={styles.resultsHeader}>
             <Text style={styles.resultsCount}>
-              {language === 'vi'
-                ? `Tìm thấy ${filteredServices.length} kết quả cho "${searchQuery}"`
-                : `Found ${filteredServices.length} results for "${searchQuery}"`}
+              {searchQuery.trim()
+                ? language === 'vi'
+                  ? `Tìm thấy ${filteredServices.length} kết quả cho "${searchQuery}"`
+                  : `Found ${filteredServices.length} results for "${searchQuery}"`
+                : language === 'vi'
+                  ? `Tìm thấy ${filteredServices.length} kết quả theo bộ lọc`
+                  : `Found ${filteredServices.length} filtered results`}
             </Text>
             <TouchableOpacity onPress={() => setModalVisible(true)}>
               <Text style={styles.sortLink}>{t('sortBy')} ▾</Text>

@@ -95,12 +95,13 @@ class AuthService {
     return { success: true, user: newUser };
   }
 
-  /** Bước 1 quên mật khẩu: máy chủ tạo mã OTP ngẫu nhiên và "gửi" (in ra terminal máy chủ). */
-  async requestPasswordOtp(emailOrPhone: string): Promise<{ success: boolean; error?: string }> {
+  /** Bước 1 quên mật khẩu: máy chủ tạo mã OTP ngẫu nhiên và gửi về dưới dạng tin nhắn mô phỏng. */
+  async requestPasswordOtp(emailOrPhone: string): Promise<{ success: boolean; error?: string; demoOtp?: string }> {
     if (!emailOrPhone.trim()) {
       return { success: false, error: 'Vui lòng nhập Email hoặc Số điện thoại' };
     }
-    const status = await mysqlApiService.requestPasswordOtp(emailOrPhone.trim());
+    const result = await mysqlApiService.requestPasswordOtp(emailOrPhone.trim());
+    const status = result ? result.status : null;
     if (status === null) {
       return { success: false, error: 'Không kết nối được máy chủ, không thể gửi mã OTP' };
     }
@@ -110,7 +111,7 @@ class AuthService {
     if (status !== 200) {
       return { success: false, error: 'Không gửi được mã OTP, vui lòng thử lại' };
     }
-    return { success: true };
+    return { success: true, demoOtp: result?.demoOtp };
   }
 
   /** Bước 2 quên mật khẩu: máy chủ kiểm tra OTP rồi mới đặt mật khẩu mới. */

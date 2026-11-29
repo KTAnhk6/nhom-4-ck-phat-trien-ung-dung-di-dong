@@ -3,12 +3,13 @@
  * Allows filtering by Category, Rating, District, Price, and Ordering.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -29,6 +30,11 @@ export const FilterSortModal: React.FC<FilterSortModalProps> = ({ visible, onClo
 
   // Temporary local state until "Apply" is tapped
   const [tempFilter, setTempFilter] = useState<FilterOptions>(filter);
+
+  // Mỗi lần mở modal, lấy lại bộ lọc đang áp dụng (bỏ các lựa chọn chưa bấm "Áp dụng" lần trước)
+  useEffect(() => {
+    if (visible) setTempFilter(filter);
+  }, [visible, filter]);
 
   const sortOptions: { key: SortOption; labelKey: any }[] = [
     { key: 'popular', labelKey: 'sortPopular' },
@@ -67,8 +73,12 @@ export const FilterSortModal: React.FC<FilterSortModalProps> = ({ visible, onClo
     'Đức Trọng',
   ];
 
+  const parsePrice = (text: string) => Number(text.replace(/\D/g, '')) || 0;
+
   const handleApply = () => {
-    setFilter(tempFilter);
+    // Chỉ nhập "Giá từ" mà bỏ trống "Đến" thì coi như không giới hạn trên
+    const noUpperBound = tempFilter.minPrice > 0 && tempFilter.maxPrice === 0;
+    setFilter(noUpperBound ? { ...tempFilter, maxPrice: 50000000 } : tempFilter);
     onClose();
   };
 
@@ -170,6 +180,25 @@ export const FilterSortModal: React.FC<FilterSortModalProps> = ({ visible, onClo
                   </TouchableOpacity>
                 );
               })}
+            </View>
+            <View style={styles.priceInputRow}>
+              <TextInput
+                style={styles.priceInput}
+                placeholder={language === 'vi' ? 'Giá từ (đ)' : 'Min price (VND)'}
+                placeholderTextColor={colors.textLight}
+                keyboardType="numeric"
+                value={tempFilter.minPrice > 0 ? String(tempFilter.minPrice) : ''}
+                onChangeText={v => setTempFilter(p => ({ ...p, minPrice: parsePrice(v) }))}
+              />
+              <Text style={styles.priceDash}>–</Text>
+              <TextInput
+                style={styles.priceInput}
+                placeholder={language === 'vi' ? 'Đến (đ)' : 'Max price (VND)'}
+                placeholderTextColor={colors.textLight}
+                keyboardType="numeric"
+                value={tempFilter.maxPrice > 0 ? String(tempFilter.maxPrice) : ''}
+                onChangeText={v => setTempFilter(p => ({ ...p, maxPrice: parsePrice(v) }))}
+              />
             </View>
 
             {/* 4. Rating Filter */}
@@ -301,6 +330,27 @@ const styles = StyleSheet.create({
   filterChipTextActive: {
     color: '#FFF',
     fontWeight: '700',
+  },
+  priceInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: spacing.sm,
+    gap: 8,
+  },
+  priceInput: {
+    flex: 1,
+    height: 38,
+    paddingHorizontal: 12,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.cardMuted,
+    borderWidth: 1,
+    borderColor: colors.border,
+    fontSize: 13,
+    color: colors.text,
+  },
+  priceDash: {
+    fontSize: 14,
+    color: colors.textMuted,
   },
   footer: {
     flexDirection: 'row',
